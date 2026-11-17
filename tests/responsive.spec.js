@@ -323,6 +323,9 @@ test('actions @ 390px — Re-generate asks the server to rebuild the list', asyn
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#actions');
   await expect(page.getByText('Stored item')).toBeVisible();
+  // The Open figure counts the list's open actions, even when none has been
+  // decided yet (the stored counts are empty).
+  await expect(page.locator('.card-body > div').filter({ hasText: /^open/i }).first()).toHaveText(/open\s*1$/i);
   expect(reads).toEqual(['']);
   await page.getByRole('button', { name: 'Re-generate' }).click();
   await expect(page.getByText('Fresh item')).toBeVisible();
@@ -929,7 +932,7 @@ test('per-step pages @ 390px — with only the prediction ready, Total ED opens 
   expect(seen.filter((s) => /\/api\/(staff|supply)\/overview/.test(s))).toHaveLength(0);
 });
 
-test('per-step pages @ 1440px — before the recommendations, a writer is pointed at the assistant and no actions badge shows', async ({ page }) => {
+test('per-step pages @ 1440px — before the recommendations, a writer is pointed at the assistant and the Action Center carries no badge', async ({ page }) => {
   const me = { user: { username: 'admin', role: 'admin', action_categories: [],
     scopes: ['data:write', 'data:read', 'forecast:read', 'staff:read', 'supply:read', 'actions:read', 'assistant'] },
   auth_mode: 'protected', auth_configured: true };
@@ -943,12 +946,16 @@ test('per-step pages @ 1440px — before the recommendations, a writer is pointe
   const gate = page.getByTestId('results-gate');
   await expect(gate).toContainText('This page appears once the recommendations step has run. '
     + 'Ask the assistant to run it, or run the full pipeline on the Data Hub.');
-  // Supply is ready, but the Action Center is not: only the staff badge shows.
-  await expect(page.locator('.sidebar-item-badge')).toHaveText(['7']);
+  // Staff and Supply carry their counts; the Action Center carries none (the
+  // at-risk count belongs to Supply, not to the list of actions).
+  await expect(page.locator('.sidebar-item-badge')).toHaveText(['7', '24']);
+  await expect(page.locator('.sidebar-item', { hasText: 'Supply' }).locator('.sidebar-item-badge')).toHaveText('24');
+  await expect(page.locator('.sidebar-item', { hasText: 'Action Center' }).locator('.sidebar-item-badge')).toHaveCount(0);
   ready = [...noRecommend, 'recommend'];
   await page.goto('about:blank');
   await page.goto('/#staff');
   await expect(page.locator('.sidebar-item-badge')).toHaveText(['7', '24']);
+  await expect(page.locator('.sidebar-item', { hasText: 'Action Center' }).locator('.sidebar-item-badge')).toHaveCount(0);
 });
 
 test('per-step pages @ 390px — before any run the gate shows no step hint', async ({ page }) => {

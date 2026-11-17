@@ -108,7 +108,9 @@ export default function ActionCenter() {
       {summary && (
         <div className="card" style={{ marginBottom: 14 }}>
           <div className="card-body" style={{ display: 'flex', gap: 'var(--space-m)', flexWrap: 'wrap' }}>
-            <Stat label="Open" value={summary.counts?.open ?? 0} />
+            {/* Open = the actions on this list awaiting a decision; the stored
+                counts only cover actions someone has already decided on. */}
+            <Stat label="Open" value={pending} />
             <Stat label="Approved" value={summary.counts?.approved ?? 0} />
             <Stat label="Snoozed" value={summary.counts?.snoozed ?? 0} />
             <Stat label="Done" value={summary.counts?.done ?? 0} />

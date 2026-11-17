@@ -56,21 +56,41 @@ def test_the_optimisation_plan_is_split_by_territory():
         "week_starting": "2026-09-21",
         "staff": {"lawful_coverage_pct": 51.5},
         "staff_by_shift": [{"shift": "Day"}],
-        "staff_cost_before_after_saving_zar": [1, 2, 3],
+        "staff_cost_weekly_zar": {"saving_this_week": 3},
         "supply": {"items_to_order": 4},
         "orders_now": [{"item": "paracetamol"}],
-        "supply_cost_before_after_saving_zar": [4, 5, 6],
+        "supply_cost_annual_zar": {"saving_per_year": 6},
     }
     staff_view = tools._filter_optimization(dict(plan), User("x", "staff_manager"))
     assert "staff" in staff_view and "supply" not in staff_view
     assert "orders_now" not in staff_view
+    assert "staff_cost_weekly_zar" in staff_view and "supply_cost_annual_zar" not in staff_view
 
     stock_view = tools._filter_optimization(dict(plan), User("x", "stock_manager"))
     assert "supply" in stock_view and "staff" not in stock_view
     assert "staff_by_shift" not in stock_view
+    assert "supply_cost_annual_zar" in stock_view and "staff_cost_weekly_zar" not in stock_view
 
     both = tools._filter_optimization(dict(plan), User("x", "admin"))
     assert "staff" in both and "supply" in both
+
+
+def test_cost_blocks_state_their_period():
+    """A yearly supply saving was once read as weekly and multiplied by 52.
+    Each cost block now says which period it covers."""
+    staff = {"cost": {"before_zar": 10.0, "after_zar": 8.0, "saving_zar": 2.0,
+                      "saving_annual_zar": 104.0},
+             "current_practice": {"weekly_zar": 5.0, "interpretation": "x"}}
+    supply = {"cost": {"before_zar": 100.0, "after_zar": 40.0, "saving_zar": 60.0,
+                       "baseline_label": "ref"},
+              "current_practice": {"annual_zar": 90.0, "saving_vs_current_zar": 50.0}}
+    s = tools._staff_cost_view(staff)
+    assert s["period"].startswith("ONE WEEK")
+    assert s["saving_this_week"] == 2.0 and s["saving_per_year"] == 104.0
+    u = tools._supply_cost_view(supply)
+    assert u["period"].startswith("PER YEAR") and "never multiply" in u["period"]
+    assert u["saving_per_year"] == 60.0
+    assert u["saving_vs_recorded_current_per_year"] == 50.0
 
 
 # ── The other half of the deal ───────────────────────────────────────────────

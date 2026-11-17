@@ -288,9 +288,8 @@ function Shell({ active = 'dashboard', onNavigate, children }) {
   const { status } = usePipelineContext();
   const staffReady = isStepReady(status, 'staff');
   const supplyReady = isStepReady(status, 'supply');
-  // The actions badge counts supply items at risk, but the Action Center
-  // opens only with the recommendations: it shows no sooner than that page.
-  const actionsReady = isStepReady(status, 'recommend');
+  // The at-risk count sits on Supply, the page that lists those items; on the
+  // Action Center it read as a count of actions, which it is not.
   const version = status?.data_version;
   const [badges, setBadges] = useState({});
   useEffect(() => {
@@ -304,11 +303,11 @@ function Shell({ active = 'dashboard', onNavigate, children }) {
       const atRisk = supply?.items_at_risk ?? 0;
       setBadges({
         staff: shortfall > 0 ? shortfall : undefined,
-        actions: actionsReady && atRisk > 0 ? atRisk : undefined,
+        supply: atRisk > 0 ? atRisk : undefined,
       });
     });
     return () => ctrl.abort();
-  }, [staffReady, supplyReady, actionsReady, version]);
+  }, [staffReady, supplyReady, version]);
 
   return (
     <>

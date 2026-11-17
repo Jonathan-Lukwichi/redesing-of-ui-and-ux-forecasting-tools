@@ -93,6 +93,44 @@ def schemas_for(user) -> list[dict]:
     return out
 
 
+def _staff_cost_view(staff: dict) -> dict:
+    """The staffing costs, labelled: one planned week, two comparisons."""
+    c = staff.get("cost") or {}
+    cur = staff.get("current_practice") or {}
+    return {
+        "period": "ONE WEEK (the planned week). Only saving_per_year is yearly.",
+        "compared_with": ("a fixed roster that staffs every day for the week's busiest "
+                          "day (same nurses, more agency locum)"),
+        "fixed_peak_roster_cost": c.get("before_zar"),
+        "forecast_matched_roster_cost": c.get("after_zar"),
+        "saving_this_week": c.get("saving_zar"),
+        "saving_pct": c.get("saving_pct"),
+        "saving_per_year": c.get("saving_annual_zar"),
+        "recorded_current_spend_per_week": cur.get("weekly_zar"),
+        "versus_recorded_current_spend": cur.get("interpretation"),
+    }
+
+
+def _supply_cost_view(supply: dict) -> dict:
+    """The supply costs, labelled: already per year, two comparisons."""
+    c = supply.get("cost") or {}
+    cur = supply.get("current_practice") or {}
+    return {
+        "period": "PER YEAR. These are already annual figures: never multiply them by 52.",
+        "compared_with": c.get("baseline_label"),
+        "comparison_caveat": c.get("baseline_caveat"),
+        "reference_policy_cost": c.get("before_zar"),
+        "planned_policy_cost": c.get("after_zar"),
+        "saving_per_year": c.get("saving_zar"),
+        "saving_per_year_95pct_range": [c.get("saving_low_zar"), c.get("saving_high_zar")],
+        "saving_pct": c.get("saving_pct"),
+        "recorded_current_cost_per_year": cur.get("annual_zar"),
+        "saving_vs_recorded_current_per_year": cur.get("saving_vs_current_zar"),
+        "saving_vs_recorded_current_pct": cur.get("saving_vs_current_pct"),
+        "versus_recorded_current_note": cur.get("note"),
+    }
+
+
 def _filter_optimization(payload: dict, user) -> dict:
     """The optimisation plan holds both halves. A manager sees their own."""
     if user is None:
@@ -103,10 +141,10 @@ def _filter_optimization(payload: dict, user) -> dict:
         return payload
     out = dict(payload)
     if not see_staff:
-        for k in ("staff", "staff_by_shift", "roster", "staff_cost_before_after_saving_zar"):
+        for k in ("staff", "staff_by_shift", "roster", "staff_cost_weekly_zar"):
             out.pop(k, None)
     if not see_supply:
-        for k in ("supply", "orders_now", "supply_cost_before_after_saving_zar",
+        for k in ("supply", "orders_now", "supply_cost_annual_zar",
                   "supply_plan_policy", "standing_supply_policy",
                   "policy_parameters_tuned"):
             out.pop(k, None)
@@ -295,9 +333,13 @@ def execute(name: str, inp: dict[str, Any], user=None) -> dict[str, Any]:
             return {
                 "source": _staff_source(k.get("n_active_staff"), days),
                 "period_days": days,
-                "note": ("Current state only. For the demand-matched BEST roster use "
-                         "get_optimization; if that plan is unavailable, tell the user to "
-                         "run the staff optimization on the Optimization page. Locum "
+                "note": ("Current state only, over the recorded history. For COSTS, savings, "
+                         "the demand-matched BEST roster or next week's shortfall, ALSO call "
+                         "get_optimization (it holds them); only if it says no plan exists, "
+                         "tell the user to run the staff optimization on the Optimization page. "
+                         "The staffing_shortfall here is against AVERAGE past demand; "
+                         "get_optimization's is against the forecast week, so the two can "
+                         "differ: say which one you quote. Locum "
                          f"hours are TOTALS over all {days} days, not per week."),
                 "kpis": {key: k.get(key) for key in (
                     "lawful_coverage_pct", "coverage_pct", "staffing_shortfall",
@@ -357,7 +399,9 @@ def execute(name: str, inp: dict[str, Any], user=None) -> dict[str, Any]:
                 "supply_plan_policy": supply.get("policy_label"),
                 "week_starting": (d.get("forecast") or {}).get("week_starting"),
                 "forecast_source": (d.get("forecast") or {}).get("source"),
-                "staff_cost_before_after_saving_zar": [sc.get("before_zar"), sc.get("after_zar"), sc.get("saving_zar")],
+                # Each cost block states its period and its comparison, so a
+                # weekly figure is never annualised twice or read as yearly.
+                "staff_cost_weekly_zar": _staff_cost_view(staff),
                 "staff": {k: sk.get(k) for k in (
                     "lawful_coverage_pct", "staffing_shortfall", "nurses_needed_lawful",
                     "nurses_available", "locum_hours", "unfilled_slots")},
@@ -368,7 +412,7 @@ def execute(name: str, inp: dict[str, Any], user=None) -> dict[str, Any]:
                 "staff_by_shift": [{"shift": s["shift"], "required": s["required"],
                                     "assigned": s["assigned"], "unfilled": s["unfilled"]}
                                    for s in (staff.get("shifts") or [])],
-                "supply_cost_before_after_saving_zar": [uc.get("before_zar"), uc.get("after_zar"), uc.get("saving_zar")],
+                "supply_cost_annual_zar": _supply_cost_view(supply),
                 "supply": {k: uk.get(k) for k in (
                     "items_to_order", "items_total", "order_cost_zar",
                     "stockout_risk_addressed_zar", "items_at_risk_now")},
