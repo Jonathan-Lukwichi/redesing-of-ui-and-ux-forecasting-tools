@@ -1,3 +1,11 @@
+> **Historical record — July 2026. Do not act on this file.**
+> Every Phase 2–5 item below has since been done (token file, layout primitives,
+> fluid charts with tick thinning, per-table scroll regions, `.row` min-width fix,
+> Playwright suite). Line numbers and the "no router" / "no test infrastructure"
+> statements are out of date. The current responsive contract is
+> [docs/RESPONSIVE.md](../RESPONSIVE.md). The one item still open is §3: inline
+> `style={{}}` px values were deferred, and their count has grown since.
+
 # Responsive Audit — HealthForecast AI
 
 Phase 1 of the responsive remediation. Diagnosis only; no fixes in this phase.
