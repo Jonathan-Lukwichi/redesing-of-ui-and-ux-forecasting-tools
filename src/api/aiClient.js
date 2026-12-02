@@ -2,8 +2,10 @@
 // backend and calls onDelta with each chunk as it arrives.
 // Dev: Vite on :5173 talks to the API on :8000. Production: the API serves the
 // built frontend itself, so requests are same-origin (empty base).
+// The dev host follows the page's host so the session cookie stays same-site
+// (see client.js).
 const API_BASE = import.meta.env.VITE_API_BASE_URL
-  || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '');
+  || (import.meta.env.DEV ? `http://${window.location.hostname}:8000` : '');
 
 async function streamPost(path, body, onDelta, signal) {
   const res = await fetch(`${API_BASE}${path}`, {

@@ -1,7 +1,10 @@
 // Dev: Vite on :5173 talks to the API on :8000. Production: the API serves the
 // built frontend itself, so requests are same-origin (empty base).
+// In dev the API host follows the page's host: browsers treat `localhost` and
+// `127.0.0.1` as different sites, so a hard-coded host drops the SameSite=strict
+// session cookie whenever the page was opened under the other name.
 const API_BASE = import.meta.env.VITE_API_BASE_URL
-  || (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '');
+  || (import.meta.env.DEV ? `http://${window.location.hostname}:8000` : '');
 
 // `as: 'blob'` returns the body as a Blob (file downloads); otherwise JSON.
 async function request(path, { method = 'GET', body, signal, as = 'json' } = {}) {
