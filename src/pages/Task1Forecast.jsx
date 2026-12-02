@@ -60,7 +60,7 @@ const ENGINES = [
     id: 'ml',
     name: 'Best ML model',
     recommended: true,
-    blurb: 'Learns patterns from the calendar, weather and recent arrivals. The recommended choice for most days.',
+    blurb: 'Learns patterns from the calendar, public holidays and recent arrivals. The recommended choice for most days.',
   },
   {
     id: 'statistical',
@@ -440,7 +440,7 @@ function ResearchCatalogue({ models }) {
       </summary>
       <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.6, margin: '10px 0 12px' }}>
         These are the six pre-trained models evaluated in the MSc study. Their validation scores are
-        nearly identical (all ≈88% accurate), and in this app they run through the two live engines above.
+        nearly identical (all ≈88% accurate). They are not run in this app: the two live engines above are retrained on the hospital's own data, and their accuracy is backtested separately.
         Click one for its full model card.
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

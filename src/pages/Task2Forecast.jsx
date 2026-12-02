@@ -39,7 +39,7 @@ const WEEKLY_HORIZONS = [
 // The two engines that actually run. What you pick IS what runs.
 const ENGINES = [
   { id: 'ml', name: 'Best ML model', recommended: true,
-    blurb: 'Learns patterns from the calendar, weather and recent arrivals. The recommended choice for most days.' },
+    blurb: 'Learns patterns from the calendar, public holidays and recent arrivals. The recommended choice for most days.' },
   { id: 'statistical', name: 'Best statistical model',
     blurb: 'A classic time-series model that reads the trend, weekly rhythm and seasonality.' },
 ];
