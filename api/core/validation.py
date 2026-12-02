@@ -152,6 +152,9 @@ def rolling_origin_evaluate(
     flat_abs = [e for bucket in step_abs for e in bucket]
     flat_ape = [e for bucket in step_ape for e in bucket]
     mae = float(np.mean(flat_abs)) if flat_abs else None
+    # RMSE is the error SD the safety buffers need: for roughly normal errors
+    # MAE understates it by about 20% (sigma = MAE * sqrt(pi/2)).
+    rmse = float(np.sqrt(np.mean(np.square(flat_abs)))) if flat_abs else None
     naive_mae = float(np.mean(naive_maes)) if naive_maes else None
     mase = (round(mae / naive_mae, 3) if (mae is not None and naive_mae) else None)
 
@@ -178,6 +181,7 @@ def rolling_origin_evaluate(
         # actually exposed to, and it is measured multi-step, which is the
         # correction this module exists to make.
         "horizon_mae": round(mae, 2) if mae is not None else None,
+        "horizon_rmse": round(rmse, 2) if rmse is not None else None,
         "per_step_note": ("Each step is measured once per fold, so individual steps "
                           "are noisy; read the trend, not a single day."),
     }

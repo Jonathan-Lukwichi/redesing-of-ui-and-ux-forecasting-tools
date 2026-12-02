@@ -362,6 +362,8 @@ def optimise_stage() -> StageResult:
         plan = optimization.run_for_pipeline(PIPELINE_MODEL)
     except HTTPException as e:
         raise StageFailed(_plan_failure(e)) from None
+    except engine.RosterSolveError as e:
+        raise StageFailed(str(e)) from None
     except ValueError:   # the live forecast had no days
         raise StageFailed("The forecast has no days to plan from.") from None
     gc.collect()
@@ -389,7 +391,12 @@ def optimise_stage() -> StageResult:
     receipt += (f"; {n} rostering {'strategy' if n == 1 else 'strategies'} compared, "
                 "and only the lawful roster is deployed")
     warnings = [POLICY_NOTICE] if engine.tuned_was_reset() else []
-    return StageResult(receipt, warnings)
+    status = "done"
+    if (plan.get("staff") or {}).get("proven_optimal") is False:
+        warnings.append("The roster solver reached its time limit, so the roster is lawful "
+                        "but may not be the cheapest one.")
+        status = "amber"
+    return StageResult(receipt, warnings, status)
 
 
 # --- 7. Recommend -------------------------------------------------------------

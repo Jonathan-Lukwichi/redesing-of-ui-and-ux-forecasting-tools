@@ -264,10 +264,18 @@ def run_ml_forecast(
     if len(val_df) > 0:
         preds_val = model.predict(val_df[feature_cols])
         mae  = float(np.mean(np.abs(preds_val - val_df["arrivals"].values)))
+        rmse = float(np.sqrt(np.mean((preds_val - val_df["arrivals"].values) ** 2)))
         mape = float(np.mean(np.abs((preds_val - val_df["arrivals"].values) /
                                      (val_df["arrivals"].values + 1e-6))) * 100)
     else:
         mae, mape = 10.0, 5.0
+        rmse = mae * 1.25
+
+    # The holdout above only measures error. The model that forecasts must
+    # also learn from the most recent ~15% of days, so refit on all rows.
+    if len(val_df) > 0:
+        model = GradientBoostingRegressor(n_estimators=200, max_depth=4, learning_rate=0.05)
+        model.fit(df[feature_cols], df["arrivals"])
 
     # Iterative multi-step forecast
     all_hist = list(df["arrivals"].values)
@@ -286,7 +294,8 @@ def run_ml_forecast(
             "lag_3":      all_hist[-3],
             "lag_7":      all_hist[-7] if len(all_hist) >= 7 else all_hist[-1],
             "roll7_mean": np.mean(all_hist[-7:]),
-            "roll7_std":  np.std(all_hist[-7:]),
+            # ddof=1 matches the pandas rolling std the model was trained on.
+            "roll7_std":  np.std(all_hist[-7:], ddof=1),
             "roll14_mean":np.mean(all_hist[-14:]) if len(all_hist) >= 14 else np.mean(all_hist),
         }
         if calendar_extras:
@@ -340,6 +349,7 @@ def run_ml_forecast(
         "model_used": "GradientBoosting",
         "mape":       round(mape, 2),
         "mae":        round(mae, 2),
+        "rmse":       round(rmse, 2),
         "horizon":    horizon,
         "forecast":   forecast_days,
         "history":    hist_out,

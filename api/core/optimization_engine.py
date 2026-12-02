@@ -33,7 +33,17 @@ from core import data_version
 from pulp import (
     LpProblem, LpVariable, LpMinimize, lpSum, LpInteger, LpBinary,
     LpStatus, PULP_CBC_CMD, value as lp_value,
+    LpSolutionOptimal, LpSolutionIntegerFeasible,
 )
+
+ROSTER_TIME_LIMIT_S = 30
+
+
+class RosterSolveError(RuntimeError):
+    """The roster solver returned no usable roster (for example, the time
+    limit ran out before it found any). Decoding would read every empty
+    variable as 0 and report the whole week as unfilled, so callers must
+    show an error instead of a plan."""
 
 # ── Constants (Chapter 3 §3.5.8 / Chapter 5 §5.4) ────────────────────────────
 SHIFTS = ["Day", "Evening", "Night"]
@@ -311,9 +321,16 @@ def solve_staff(
             for sh in SHIFTS:
                 prob += (lpSum(x[(p, d, sh)] for p in pns) + pn_short[(d, sh)] >= 1)
 
-    solver = PULP_CBC_CMD(msg=0, timeLimit=30)
+    solver = PULP_CBC_CMD(msg=0, timeLimit=ROSTER_TIME_LIMIT_S)
     prob.solve(solver)
     status = LpStatus[prob.status]
+    # PuLP reports "Optimal" even when CBC stopped at the time limit with a
+    # merely feasible roster; sol_status tells the two apart.
+    if prob.sol_status not in (LpSolutionOptimal, LpSolutionIntegerFeasible):
+        raise RosterSolveError(
+            f"The roster solver found no roster within {ROSTER_TIME_LIMIT_S} s "
+            f"(solver status: {status}).")
+    proven_optimal = prob.sol_status == LpSolutionOptimal
 
     # ── Decode ───────────────────────────────────────────────────────────────
     assigned = {(s["staff_id"], d, sh): int(round(lp_value(x[(s["staff_id"], d, sh)]) or 0))
@@ -391,7 +408,8 @@ def solve_staff(
     nurses_needed = math.ceil(total_required * SHIFT_HOURS / LEGAL_WEEKLY_HOURS)
 
     return {
-        "status": status,
+        "status": status if proven_optimal else "Feasible (time limit reached)",
+        "proven_optimal": proven_optimal,
         "solve_time_seconds": round(time.perf_counter() - t0, 2),
         "cost": {
             "before_zar": round(before_cost, 0),       # fixed peak roster
@@ -723,13 +741,26 @@ def _meta(forecast: dict, **kw) -> dict[str, Any]:
     return m
 
 
+MAE_TO_SD = math.sqrt(math.pi / 2)   # SD = MAE * 1.2533 for normal errors
+
+
+def forecast_sigma(forecast: dict) -> float:
+    """The forecast error SD (σ_ε) that sizes the staffing buffer and safety
+    stock. Uses the forecast's RMSE when it carries one; otherwise converts
+    MAE to an SD, because MAE alone understates the spread by about 20%."""
+    sigma = forecast.get("sigma")
+    if sigma:
+        return float(sigma)
+    mae = forecast.get("mae")
+    return float(mae) * MAE_TO_SD if mae else DEFAULT_SIGMA_EPS
+
+
 def forecast_rel_err(forecast: dict) -> float:
-    """Forecast residual relative error (MAE / mean) — the σ_ε lever. A more
+    """Forecast residual relative error (σ_ε / mean) — the σ_ε lever. A more
     accurate forecast has a smaller value, which shrinks safety stock."""
     daily = forecast.get("daily_total") or []
     mean = float(np.mean(daily)) if daily else 0.0
-    mae = float(forecast.get("mae") or DEFAULT_SIGMA_EPS)
-    return float(np.clip(mae / mean, 0.02, 0.6)) if mean else 0.15
+    return float(np.clip(forecast_sigma(forecast) / mean, 0.02, 0.6)) if mean else 0.15
 
 
 def forecast_factor(forecast: dict) -> float:
@@ -749,7 +780,7 @@ def run_staff(
 ) -> dict[str, Any]:
     """Run ONLY the staff optimization; update the shared cache; return the
     staff slice of the page payload."""
-    sigma_eps = float(forecast.get("mae") or DEFAULT_SIGMA_EPS)
+    sigma_eps = forecast_sigma(forecast)
     res = solve_staff(forecast["daily_total"], forecast["dates"], staff,
                       kappa=kappa, sigma_eps=sigma_eps, weekly_budget_zar=weekly_budget_zar,
                       current_weekly_cost_zar=current_weekly_cost_zar,
@@ -809,7 +840,7 @@ def compute_both(
 ) -> dict[str, Any]:
     """Run both optimizations PURELY (no cache write) — for the forecast
     comparison, which evaluates several forecasts without disturbing _LAST."""
-    sigma_eps = float(forecast.get("mae") or DEFAULT_SIGMA_EPS)
+    sigma_eps = forecast_sigma(forecast)
     staff_res = solve_staff(forecast["daily_total"], forecast["dates"], staff,
                             kappa=kappa, sigma_eps=sigma_eps)
     supply_res = reorder_supply(items, forecast_factor(forecast), service_level=service_level,

@@ -4,7 +4,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException, Body, Depends
 from fastapi.concurrency import run_in_threadpool
 from typing import List, Dict, Any, Optional, Literal
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import numpy as np
 import pandas as pd
 
@@ -18,27 +18,26 @@ router = APIRouter(prefix="/api/forecast", tags=["forecast"])
 
 
 class ForecastRequest(BaseModel):
-    history: List[float]
-    dates: List[str]
-    horizon: int = 7
-    model: str = "auto"  # auto | arima | ml
+    # Bounded: every request fits models, so an unbounded history or horizon
+    # would let one call tie up the 512MB instance.
+    history: List[float] = Field(..., max_length=3000)
+    dates: List[str] = Field(..., max_length=3000)
+    horizon: int = Field(7, ge=1, le=365)
+    model: Literal["auto", "arima", "ml"] = "auto"
 
 
 @router.post("")
 async def run_forecast(req: ForecastRequest,
+                       _rl=Depends(security.rate_limit("heavy")),
                        _ready=security.ReadyFor("forecast")) -> Dict[str, Any]:
     if len(req.history) < 14:
         raise HTTPException(400, "Need at least 14 days of history to forecast.")
     if len(req.history) != len(req.dates):
         raise HTTPException(400, "history and dates must have the same length.")
 
+    engine = {"arima": run_arima_forecast, "ml": run_ml_forecast}.get(req.model, auto_forecast)
     try:
-        if req.model == "arima":
-            result = run_arima_forecast(req.history, req.dates, req.horizon)
-        elif req.model == "ml":
-            result = run_ml_forecast(req.history, req.dates, req.horizon)
-        else:
-            result = auto_forecast(req.history, req.dates, req.horizon)
+        result = await run_in_threadpool(engine, req.history, req.dates, req.horizon)
     except Exception as e:
         raise HTTPException(500, f"Forecast failed: {e}")
 
@@ -321,6 +320,7 @@ def _forecast_from_series(
     result["validated"] = cached is not None
     if cached:
         result["validated_mae"] = cached.get("horizon_mae")
+        result["validated_rmse"] = cached.get("horizon_rmse")
         result["validated_mase"] = cached.get("mase")
         result["validation_summary"] = cached.get("summary")
         if cached.get("mape") is not None and not result.get("low_volume"):

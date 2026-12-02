@@ -24,6 +24,7 @@ _STATIC_DIR = Path(__file__).resolve().parent / "static"
 _SERVE_FRONTEND = _STATIC_DIR.is_dir()
 
 from core import auth as core_auth, disclosure, security
+from core.optimization_engine import RosterSolveError
 from routers import (forecast, staff, supply, upload, datasets, prepare, explore,
                      task1, task2, ai, optimization, reports, auth_routes,
                      action_items, pipeline)
@@ -53,6 +54,12 @@ async def _pipeline_busy(_request, _exc):
 @app.exception_handler(security.ResultsNotReady)
 async def _results_not_ready(_request, _exc):
     return JSONResponse(status_code=409, content=security.RESULTS_NOT_READY)
+
+
+@app.exception_handler(RosterSolveError)
+async def _roster_unsolved(_request, exc):
+    # Never publish an all-zero roster: say the solver did not finish.
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.middleware("http")

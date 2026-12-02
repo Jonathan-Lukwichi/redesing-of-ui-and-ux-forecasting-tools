@@ -114,6 +114,10 @@ def week_forecast_from_result(res: dict[str, Any], model: str) -> dict[str, Any]
         # against. `error_basis` records which one was used, so the page
         # and the assistant can say so rather than imply a backtest.
         "mae": res.get("validated_mae") or res.get("mae"),
+        # The error SD that sizes the safety buffers: RMSE, not MAE (MAE
+        # understates the SD by about 20%). Same basis as `mae` above.
+        "sigma": (res.get("validated_rmse") if res.get("validated_mae")
+                  else res.get("rmse")),
         "error_basis": "rolling_origin" if res.get("validated_mae") else "one_step_holdout",
         "validated": bool(res.get("validated")),
         "validation_summary": res.get("validation_summary"),
@@ -167,6 +171,7 @@ async def _compute_week_forecast(model: str, start_date: Optional[str],
         "lower": [float(d["lower"]) for d in days],
         "upper": [float(d["upper"]) for d in days],
         "mae": res.get("mae"),
+        "sigma": res.get("rmse"),
         "error_basis": "one_step_holdout",
         "validated": False,
         "accuracy_pct": round(max(0.0, 100.0 - float(res.get("mape") or 0)), 1),
@@ -411,7 +416,8 @@ def _model_summary(model: str, res: dict) -> dict[str, Any]:
 
 
 @router.post("/compare")
-async def compare(req: RunRequest, _ready=security.ReadyFor("optimise")) -> dict[str, Any]:
+async def compare(req: RunRequest, _rl=Depends(security.rate_limit("heavy")),
+                  _ready=security.ReadyFor("optimise")) -> dict[str, Any]:
     """Run the FULL optimization under BOTH forecast models and return them
     side by side, so the user can see what forecast accuracy is worth."""
     staff = await _load_staff()
