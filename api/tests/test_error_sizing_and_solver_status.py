@@ -107,3 +107,42 @@ def test_raw_forecast_endpoint_rejects_an_unbounded_horizon():
             "dates": [f"2026-01-{d:02d}" for d in range(1, 31)],
             "horizon": 100_000}
     assert client.post("/api/forecast", json=body).status_code == 422
+
+
+# ── The no-forecast baseline follows the dissertation (Chapter 7) ────────────
+
+def _pool(n):
+    return ([{"staff_id": f"PN{i}", "category": "Professional Nurse", "skill_level": 2,
+              "annual_salary_zar": 400_000} for i in range(n // 2)]
+            + [{"staff_id": f"EN{i}", "category": "Enrolled Nurse", "skill_level": 1,
+                "annual_salary_zar": 250_000} for i in range(n - n // 2)])
+
+
+def test_shift_buffer_is_kappa_sigma_root_share():
+    d = E._shift_demand([60.0], kappa=1.65, sigma_eps=10.0)
+    for sh in E.SHIFTS:
+        share = E.SHIFT_SHARE[sh]
+        expect = math.ceil((60 * share + 1.65 * 10 * math.sqrt(share)) / E.NURSE_RATIO[sh])
+        assert d[(0, sh)] == max(1, expect)
+
+
+def test_baseline_cost_reconciles_and_is_the_flat_week_average():
+    r = E.solve_staff([50, 44, 40, 38, 42, 30, 32], DATES, _pool(60), sigma_eps=8.0)
+    c = r["cost"]
+    assert c["baseline"] == "flat_week_average"
+    assert c["baseline_level_per_day"] == pytest.approx(np.mean([50, 44, 40, 38, 42, 30, 32]), abs=0.1)
+    assert abs(c["before_payroll_zar"] + c["before_locum_zar"] - c["before_zar"]) <= 2
+    assert abs(c["before_zar"] - c["after_zar"] - c["saving_zar"]) <= 2
+    assert "_slot_assigned" not in r and "_payroll" not in r
+
+
+def test_a_flat_forecast_saves_nothing_against_the_flat_baseline():
+    r = E.solve_staff([40] * 7, DATES, _pool(60), sigma_eps=8.0)
+    assert r["cost"]["saving_zar"] == 0
+
+
+def test_with_spare_capacity_tracking_the_forecast_does_not_cost_more():
+    r = E.solve_staff([60, 52, 44, 40, 46, 30, 32], DATES, _pool(60), sigma_eps=8.0,
+                      stale_mean=35.0)
+    assert r["cost"]["saving_zar"] >= 0
+    assert r["cost"]["stale"]["level_per_day"] == 35.0

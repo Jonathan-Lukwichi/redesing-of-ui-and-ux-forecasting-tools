@@ -99,9 +99,10 @@ def _staff_cost_view(staff: dict) -> dict:
     cur = staff.get("current_practice") or {}
     return {
         "period": "ONE WEEK (the planned week). Only saving_per_year is yearly.",
-        "compared_with": ("a fixed roster that staffs every day for the week's busiest "
-                          "day (same nurses, more agency locum)"),
-        "fixed_peak_roster_cost": c.get("before_zar"),
+        "compared_with": ("a roster planned without a forecast: every day staffed to the "
+                          "week's average level, then faced with the forecast demand. When "
+                          "every nurse is already at the legal maximum, the saving is zero"),
+        "flat_average_roster_cost": c.get("before_zar"),
         "forecast_matched_roster_cost": c.get("after_zar"),
         "saving_this_week": c.get("saving_zar"),
         "saving_pct": c.get("saving_pct"),

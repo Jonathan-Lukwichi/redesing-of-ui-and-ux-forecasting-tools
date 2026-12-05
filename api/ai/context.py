@@ -109,7 +109,7 @@ def build_optimization_context(d: dict[str, Any]) -> str:
              "any accuracy percentage or error figure; the forecast is reliable."]
     if sc:
         lines += [
-            f"STAFF cost — before optimization (staff for the busiest day, every day): {_r(sc.get('before_zar'))}/week.",
+            f"STAFF cost — before optimization (no forecast: staff every day to the week's average level): {_r(sc.get('before_zar'))}/week.",
             f"STAFF cost — after optimization (matched to the forecast): {_r(sc.get('after_zar'))}/week.",
             f"STAFF saving: {_r(sc.get('saving_zar'))}/week ({sc.get('saving_pct')}%), about {_r(sc.get('saving_annual_zar'))}/year if sustained.",
             f"Lawful own-nurse coverage: {st.get('lawful_coverage_pct')}% — the rest needs {st.get('locum_hours')} agency locum hours; "

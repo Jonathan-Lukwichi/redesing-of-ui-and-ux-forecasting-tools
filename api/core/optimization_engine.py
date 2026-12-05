@@ -123,18 +123,21 @@ def _build_impact() -> dict[str, Any]:
 
 # ── Staff: per-shift demand from the forecast (§3.5.8) ───────────────────────
 def _shift_demand(daily_total: list[float], kappa: float, sigma_eps: float) -> dict:
-    """d_s for each (day_index, shift), per Chapter 3 §3.5.8.
+    """d_s for each (day_index, shift), as in the dissertation (Chapter 3,
+    Algorithm "Workforce Scheduling Integer Programme Construction", and the
+    Chapter 7 roster code).
 
-    The daily forecast uncertainty κ·σ is split across the shifts by their
-    arrival share (so the whole-day buffer sums to κ·σ rather than being
-    counted three times), added in patient space, then converted to nurses by
+    Each shift gets its share of the daily forecast plus a safety buffer of
+    κ·σ·√share patients, the SD of the shift's share of a daily error σ when
+    arrivals within the day are independent. The buffer is added to every
+    shift on purpose (Chapter 3: an idle rostered hour costs the base rate, a
+    short shift costs the locum premium). Patients are converted to nurses by
     the NDoH shift ratio."""
-    daily_buffer = kappa * sigma_eps          # κ·σ patients of headroom for the day
     d_s: dict[tuple[int, str], int] = {}
     for di, total in enumerate(daily_total):
         for sh in SHIFTS:
             arrivals = float(total) * SHIFT_SHARE[sh]
-            buffer = daily_buffer * SHIFT_SHARE[sh]
+            buffer = kappa * sigma_eps * math.sqrt(SHIFT_SHARE[sh])
             d_s[(di, sh)] = max(1, math.ceil((arrivals + buffer) / NURSE_RATIO[sh]))
     return d_s
 
@@ -198,6 +201,20 @@ def _staff_current_practice(weekly_cost, observed_arrivals, planned_arrivals,
     return out
 
 
+def _flat_baseline(level: float, d_s: dict, dates: list[str], staff: list[dict],
+                   kappa: float, sigma_eps: float, locum_shift_cost: float) -> dict:
+    """Cost of the no-forecast roster (dissertation, Chapter 7): the same
+    lawful roster solved for a flat `level` arrivals every day, then faced
+    with the forecast demand `d_s`. It pays for its own rostered shifts, and
+    each slot where demand exceeds what it rostered is covered by locum."""
+    flat = solve_staff([level] * len(dates), dates, staff, kappa=kappa,
+                       sigma_eps=sigma_eps, _with_baselines=False)
+    planned = flat["_slot_assigned"]
+    locum_slots = sum(max(0, need - planned[k]) for k, need in d_s.items())
+    return {"level": level, "payroll": flat["_payroll"], "locum_slots": locum_slots,
+            "cost": flat["_payroll"] + locum_slots * locum_shift_cost}
+
+
 def solve_staff(
     daily_total: list[float],
     dates: list[str],
@@ -207,6 +224,8 @@ def solve_staff(
     weekly_budget_zar: Optional[float] = None,
     current_weekly_cost_zar: Optional[float] = None,
     current_mean_arrivals: Optional[float] = None,
+    stale_mean: Optional[float] = None,
+    _with_baselines: bool = True,
 ) -> dict[str, Any]:
     """Build and solve the Chapter 3 §3.5.7 binary IP with PuLP/CBC.
 
@@ -389,40 +408,70 @@ def solve_staff(
     coverage = (total_assigned / total_required * 100) if total_required else 100.0
     lawful_coverage = ((total_required - total_unfilled) / total_required * 100) if total_required else 100.0
 
-    # ── BEFORE optimization: the "fixed peak roster" a manager runs WITHOUT a
-    # forecast — staff every shift to the busiest day of the week, every day (the
-    # safe default). It covers demand but over-provisions on quieter days, so it
-    # buys more expensive agency locum than necessary. AFTER optimization we
-    # provision exactly the forecast demand, so the locum bill drops. The own-
-    # nurse payroll is the same in both (the 23 salaried nurses work either way);
-    # the saving is the agency locum the forecast lets us avoid.
-    peak_slots = sum(max(d_s[(d, sh)] for d in day_idx) for sh in SHIFTS) * n_days
-    before_locum_slots = max(0, peak_slots - total_assigned)
+    slot_assigned = {(d, sh): sum(assigned[(s["staff_id"], d, sh)] for s in staff)
+                     for d in day_idx for sh in SHIFTS}
     after_locum_slots = total_unfilled
-    before_locum_cost = before_locum_slots * locum_shift_cost
     after_locum_cost = after_locum_slots * locum_shift_cost
-    before_cost = payroll + before_locum_cost
     after_cost = payroll + after_locum_cost
-    savings = max(0.0, before_cost - after_cost)
+
+    # ── BEFORE: the dissertation's no-forecast baseline (Chapter 7). A planner
+    # without a forecast staffs every day to one flat level. The same lawful
+    # roster is solved for that flat level and then faced with the forecast
+    # demand: it pays its own rostered shifts, and every slot where demand
+    # exceeds what it rostered is covered by locum. The headline uses the
+    # "current" baseline, a flat plan at this week's average level: the best a
+    # planner without a forecast could do (Chapter 7), so the saving is the
+    # value of tracking day-to-day variation alone. When the long-run average
+    # is known, the "stale" baseline (planning from that older level) is
+    # reported beside it.
+    before = flat_stale = None
+    if _with_baselines and n_days:
+        week_mean = float(np.mean(daily_total))
+        before = _flat_baseline(week_mean, d_s, dates, staff, kappa, sigma_eps,
+                                locum_shift_cost)
+        if stale_mean and float(stale_mean) > 0:
+            flat_stale = _flat_baseline(float(stale_mean), d_s, dates, staff, kappa,
+                                        sigma_eps, locum_shift_cost)
+    if before is None:          # internal baseline solve: nothing to compare
+        before = {"level": None, "payroll": payroll, "locum_slots": after_locum_slots,
+                  "cost": after_cost}
+    before_locum_slots = before["locum_slots"]
+    before_locum_cost = before_locum_slots * locum_shift_cost
+    before_cost = before["cost"]
+    # Not clamped at zero: against a well-informed flat planner the forecast
+    # can cost more in a given week, and the page must say so (Chapter 7).
+    savings = before_cost - after_cost
 
     nurses_needed = math.ceil(total_required * SHIFT_HOURS / LEGAL_WEEKLY_HOURS)
 
-    return {
+    result = {
         "status": status if proven_optimal else "Feasible (time limit reached)",
         "proven_optimal": proven_optimal,
         "solve_time_seconds": round(time.perf_counter() - t0, 2),
         "cost": {
-            "before_zar": round(before_cost, 0),       # fixed peak roster
+            "baseline": "flat_week_average",           # Chapter 7 "current" baseline
+            "baseline_level_per_day": (round(before["level"], 1)
+                                       if before["level"] is not None else None),
+            "before_zar": round(before_cost, 0),       # flat no-forecast roster
             "after_zar": round(after_cost, 0),         # forecast-optimized
             "saving_zar": round(savings, 0),
             "saving_pct": round(savings / before_cost * 100, 1) if before_cost else 0.0,
             "saving_annual_zar": round(savings * 52, 0),
             "own_payroll_zar": round(payroll, 0),
+            "before_payroll_zar": round(before["payroll"], 0),
             "before_locum_zar": round(before_locum_cost, 0),
             "after_locum_zar": round(after_locum_cost, 0),
             "before_locum_hours": round(before_locum_slots * SHIFT_HOURS, 0),
             "after_locum_hours": round(after_locum_slots * SHIFT_HOURS, 0),
+            "stale": (None if flat_stale is None else {
+                "level_per_day": round(flat_stale["level"], 1),
+                "before_zar": round(flat_stale["cost"], 0),
+                "saving_zar": round(flat_stale["cost"] - after_cost, 0),
+                "saving_annual_zar": round((flat_stale["cost"] - after_cost) * 52, 0),
+            }),
         },
+        "_slot_assigned": slot_assigned,
+        "_payroll": payroll,
         "current_practice": _staff_current_practice(
             current_weekly_cost_zar, current_mean_arrivals,
             float(np.mean(daily_total)) if len(daily_total) else 0.0,
@@ -451,6 +500,9 @@ def solve_staff(
         "shifts": shift_rows,
         "roster": roster,
     }
+    if _with_baselines:   # the slot detail is only for the baseline solve
+        result.pop("_slot_assigned"); result.pop("_payroll")
+    return result
 
 
 # -- Supply: two-stage stochastic (s,S) programme (Chapter 3 §3.5.6) ----------
@@ -784,7 +836,8 @@ def run_staff(
     res = solve_staff(forecast["daily_total"], forecast["dates"], staff,
                       kappa=kappa, sigma_eps=sigma_eps, weekly_budget_zar=weekly_budget_zar,
                       current_weekly_cost_zar=current_weekly_cost_zar,
-                      current_mean_arrivals=current_mean_arrivals)
+                      current_mean_arrivals=current_mean_arrivals,
+                      stale_mean=forecast.get("baseline_avg"))
     _LAST["forecast"] = forecast
     _LAST["staff"] = res
     _LAST["meta"] = _meta(forecast, status=res["status"],
@@ -842,7 +895,8 @@ def compute_both(
     comparison, which evaluates several forecasts without disturbing _LAST."""
     sigma_eps = forecast_sigma(forecast)
     staff_res = solve_staff(forecast["daily_total"], forecast["dates"], staff,
-                            kappa=kappa, sigma_eps=sigma_eps)
+                            kappa=kappa, sigma_eps=sigma_eps,
+                            stale_mean=forecast.get("baseline_avg"))
     supply_res = reorder_supply(items, forecast_factor(forecast), service_level=service_level,
                                 forecast_rel_err=forecast_rel_err(forecast))
     return {"forecast": forecast, "staff": staff_res, "supply": supply_res}

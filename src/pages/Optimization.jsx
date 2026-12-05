@@ -250,11 +250,11 @@ export default function Optimization({ onNavigate }) {
           {st && (
             <>
               <SavingsPanel
-                beforeLabel="BEFORE — staff for the busiest day, every day"
+                beforeLabel="BEFORE — staff every day to the week's average (no forecast)"
                 afterLabel="AFTER — matched to the forecast"
                 before={st.cost.before_zar} after={st.cost.after_zar}
                 saving={st.cost.saving_zar} savingPct={st.cost.saving_pct}
-                note={`≈ ${zarShort(st.cost.saving_annual_zar)}/year if sustained · own payroll ${zarShort(st.cost.own_payroll_zar)} is the same either way; the saving is agency locum avoided (${Math.round(st.cost.before_locum_hours)}h → ${Math.round(st.cost.after_locum_hours)}h).`}
+                note={`≈ ${zarShort(st.cost.saving_annual_zar)}/year if sustained · own payroll ${zarShort(st.cost.before_payroll_zar)} → ${zarShort(st.cost.own_payroll_zar)}, agency locum ${Math.round(st.cost.before_locum_hours)}h → ${Math.round(st.cost.after_locum_hours)}h.${st.cost.saving_zar > 0 ? '' : ' Every nurse is already rostered to the legal maximum, so the forecast cannot lower this week\'s cost; its value shows when there is spare capacity.'}`}
               />
               <div style={{ fontSize: 11.5, color: C.muted, margin: '14px 0 10px', lineHeight: 1.6 }}>
                 Reality check: your {st.kpis.nurses_available} nurses can lawfully cover only <strong>{Math.round(st.kpis.lawful_coverage_pct)}%</strong> of forecast
