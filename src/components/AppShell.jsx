@@ -41,6 +41,7 @@ const NAV_ITEMS = [
   { section: 'Forecasting', items: [
     { id: 'forecast-total',     label: 'Total ED',     icon: 'forecast', scope: 'forecast:read' },
     { id: 'forecast-specialty', label: 'By specialty', icon: 'chart',    scope: 'forecast:read' },
+    { id: 'beds',               label: 'Beds & overnight', icon: 'moon', scope: 'forecast:read' },
   ]},
   { section: 'Operations', items: [
     { id: 'staff',    label: 'Staffing',      icon: 'users',  scope: 'staff:read' },
@@ -75,6 +76,7 @@ const CRUMB_MAP = {
   explore:   ['Data', 'Explore Data'],
   'forecast-total':     ['Forecasting', 'Total ED Arrivals'],
   'forecast-specialty': ['Forecasting', 'By Specialty'],
+  beds:      ['Forecasting', 'Beds and Overnight'],
   staff:     ['Operations', 'Staff Planner'],
   supply:    ['Operations', 'Supply Planner'],
   optimize:  ['Operations', 'Optimization'],

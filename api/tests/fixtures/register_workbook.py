@@ -47,10 +47,17 @@ HEADER_ROW1 = {
     39: "Maternity", 40: "Paediatrics", 41: "Psychiatry",
     98: "0 - 5 years", 99: "5 - 12 years", 100: "12  + years",
     102: "Male", 103: "Female",
+    # Labels at the clinical header guard's anchor columns (clinical.HEADER_ANCHORS),
+    # so the guard accepts this as template C. Sexual Assault at 125 tells C from C_NO_SA.
+    118: "MVA", 122: "Gun shot", 125: "Sexual Assault", 128: "Domestic Violence",
+    167: "Dog bite", 168: "Heroin", 196: "Needle prick", 204: "Misscarriauge",
+    209: "To Theatre",
     # Template C clinical columns reach index 215, so the sheet is that wide.
     211: "TB", 212: "Malaria", 213: "Jaundice Adult", 214: "Measals", 215: "Meningitis",
 }
 HEADER_ROW2 = {
+    # Violence split by sex (template C, Aug 2024+): 'Male' under each type.
+    122: "Male", 128: "Male",
     6: "Normal Hours (07:00 - 15:59)", 7: "NH Total",
     8: "After Hours (16:00 - 06:59)", 9: "AH Total",
     26: "Normal Hours", 27: "Normal Hours", 28: "Normal Hours",

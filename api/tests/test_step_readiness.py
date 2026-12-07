@@ -48,7 +48,7 @@ def test_a_subset_run_clears_only_the_caches_it_owns(stub_stages, monkeypatch):
     monkeypatch.setattr(data_version, "invalidate", lambda names: seen.append(tuple(names)) or 0)
     monkeypatch.setattr(data_version, "invalidate_all", lambda: pytest.fail("wiped everything"))
     _run(plan=["forecast"])
-    assert seen == [("forecast", "optimization")]
+    assert seen == [("forecast", "optimization", "flow")]
 
 
 def test_an_analysis_only_run_clears_no_cache(stub_stages):

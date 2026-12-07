@@ -27,7 +27,7 @@ from core import auth as core_auth, disclosure, security
 from core.optimization_engine import RosterSolveError
 from routers import (forecast, staff, supply, upload, datasets, prepare, explore,
                      task1, task2, ai, optimization, reports, auth_routes,
-                     action_items, pipeline)
+                     action_items, pipeline, flow)
 
 app = FastAPI(
     title="HealthForecast AI — Backend API",
@@ -98,6 +98,7 @@ app.include_router(optimization.router)
 app.include_router(reports.router)
 app.include_router(action_items.router)
 app.include_router(pipeline.router)
+app.include_router(flow.router)
 
 
 

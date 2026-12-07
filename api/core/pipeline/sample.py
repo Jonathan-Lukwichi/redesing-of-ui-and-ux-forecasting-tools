@@ -29,6 +29,9 @@ log = logging.getLogger("healthforecast.pipeline")
 PACK_DIR = Path(__file__).resolve().parents[2] / "data" / "demo-pack"
 SOURCE_IDS = ("daily_arrival", "hourly_arrival", "clinical_daily", "clinical_hourly",
               "calendar", "weather_daily", "weather_hourly")
+# Fetched when the data repository has it; a missing file is not a failure:
+# the patient-flow forecast then says the run has no flow counts.
+OPTIONAL_SOURCE_IDS = ("daily_flow",)
 PACK_IDS = OPS_IDS
 SAMPLE = "sample"
 REPO = "repo"   # fetched by a data writer from the same repo: not a hospital upload
@@ -125,6 +128,23 @@ def load() -> None:
             raise StageFailed(_fetch_failure(e)) from None
         try:
             _ingest(schema, raw, filename)
+        finally:
+            del raw
+            gc.collect()
+
+    for sid in OPTIONAL_SOURCE_IDS:
+        schema = datasets.get_schema(sid)
+        filename = schema.source_filename_hint
+        try:
+            raw = asyncio.run(data_source.fetch_raw(filename))
+        except Exception as e:  # noqa: BLE001 - optional: any fetch failure only skips it
+            log.info("sample: optional %s not fetched (%s)", filename, type(e).__name__)
+            continue
+        try:
+            _ingest(schema, raw, filename)
+        except StageFailed:
+            log.warning("sample: optional %s skipped: it does not have the expected columns",
+                        filename)
         finally:
             del raw
             gc.collect()

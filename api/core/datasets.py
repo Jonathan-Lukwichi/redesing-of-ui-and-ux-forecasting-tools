@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 
-Category = Literal["hospital", "external", "inventory", "scheduling"]
+Category = Literal["hospital", "external", "inventory", "scheduling", "flow"]
 Grain = Literal["daily", "hourly"]
 
 
@@ -36,6 +36,15 @@ class DatasetSchema:
 
 
 # --- Hospital data (private — PURE DATASET) -----------------------------------
+
+# One total per violence type, kept in clinical_daily: total_<type> is the
+# type's single *_all column when above 0, else male + female + child, as
+# transform/clinical.unify_violence_columns builds it. Right in every register
+# layout; the male/female/child split alone reads 0 before Aug 2024, when the
+# registers held one column per violence type (or a race split).
+VIOLENCE_TYPES = ("gunshot", "sexual_assault", "domestic_violence", "human_bite",
+                  "common_assault", "stab_wound", "mob_justice", "falls")
+VIOLENCE_TOTAL_COLUMNS = tuple(f"total_{t}" for t in VIOLENCE_TYPES)
 
 DAILY_ARRIVAL = DatasetSchema(
     id="daily_arrival",
@@ -116,7 +125,7 @@ CLINICAL_DAILY = DatasetSchema(
         "suicide_attempt_18plus", "suicide_attempt_under18",
         "born_alive_before_arrival", "maternal_death_in_facility",
         "sexual_assault_case_seen", "sexual_assault_pep_issued",
-    ),
+    ) + VIOLENCE_TOTAL_COLUMNS,
     expected_rows_hint=2441,
     source_filename_hint="pure_clinical_arrival.csv",
 )
@@ -299,10 +308,30 @@ STAFFING_DAILY = _ops(
      "total_unfilled_shifts", "bcea_violations_today"), 396)
 
 
+# Daily patient-flow counts (transform/flow.py): optional. Built from uploaded
+# registers, or fetched for the sample run when the data repository has it.
+# Not a core category, so the Data Hub counter and the gates ignore it.
+DAILY_FLOW = DatasetSchema(
+    id="daily_flow",
+    label="Daily patient flow",
+    description="Per day: patient rows, overnight carry-over patients, ward admissions "
+                "(all and new arrivals) and outcomes recorded. Counts only.",
+    category="flow",
+    grain="daily",
+    key_columns=("date",),
+    required_columns=("date", "patient_rows", "carry_over_patients", "admitted_to_ward_all"),
+    expected_columns=("date", "patient_rows", "carry_over_patients", "admitted_to_ward_all",
+                      "admitted_to_ward_new", "outcomes_recorded"),
+    expected_rows_hint=2441,
+    source_filename_hint="pure_daily_flow.csv",
+)
+
+
 ALL_SCHEMAS: tuple[DatasetSchema, ...] = (
     DAILY_ARRIVAL, HOURLY_ARRIVAL, CLINICAL_DAILY, CLINICAL_HOURLY,
     CALENDAR, WEATHER_DAILY, WEATHER_HOURLY,
     INVENTORY_ITEMS, INVENTORY_MOVEMENTS, STAFF_LIST, SHIFT_LOG, STAFFING_DAILY,
+    DAILY_FLOW,
 )
 
 # The seven original source files. The Data Hub counter and the pipeline gates

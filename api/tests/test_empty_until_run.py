@@ -381,8 +381,11 @@ def test_sample_loads_the_stored_files_and_runs_the_pipeline(open_client, not_re
     assert [st["status"] for st in s["stages"]] == ["done", "done"], s["stages"]
     assert s["results_ready"] is True and s["results_source"] == "sample"
     assert s["source"]["mode"] == "sample"
-    assert sorted(repo) == sorted(registry.get_metadata(sid)["filename"]
-                                  for sid in sample.SOURCE_IDS)
+    # The optional flow file is asked for too; the fake repo lacks it, which
+    # only skips it.
+    assert "pure_daily_flow.csv" in repo
+    assert sorted(f for f in repo if f != "pure_daily_flow.csv") == sorted(
+        registry.get_metadata(sid)["filename"] for sid in sample.SOURCE_IDS)
     for sid in (*sample.SOURCE_IDS, *sample.PACK_IDS):
         assert registry.get_df(sid) is not None, sid
         assert registry.get_metadata(sid)["provenance"] == "sample", sid

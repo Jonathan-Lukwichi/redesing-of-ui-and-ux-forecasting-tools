@@ -24,6 +24,21 @@ EVENT_FAMILIES: dict[str, tuple[str, ...]] = {
 }
 
 
+# The per-type total the transform writes for each violence family
+# (core.datasets.VIOLENCE_TOTAL_COLUMNS): the type's single *_all column when
+# above 0, else male + female + child. It is right in every register layout,
+# while the male/female/child split above reads 0 before Aug 2024.
+EVENT_TOTAL_COLUMN: dict[str, str] = {
+    "Gunshot":           "total_gunshot",
+    "Stab wound":        "total_stab_wound",
+    "Common assault":    "total_common_assault",
+    "Sexual assault":    "total_sexual_assault",
+    "Domestic violence": "total_domestic_violence",
+    "Falls":             "total_falls",
+    "Mob justice":       "total_mob_justice",
+}
+
+
 def _row_total(df: pd.DataFrame, cols: tuple[str, ...]) -> pd.Series | None:
     present = [c for c in cols if c in df.columns]
     if not present:
@@ -31,11 +46,21 @@ def _row_total(df: pd.DataFrame, cols: tuple[str, ...]) -> pd.Series | None:
     return df[present].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1)
 
 
+def event_family_total(df: pd.DataFrame, label: str) -> pd.Series | None:
+    """Daily count of one event family: its per-type total column when the
+    table has it, else the sum of the family's columns (a clinical file
+    uploaded without the totals)."""
+    total = EVENT_TOTAL_COLUMN.get(label)
+    if total is not None and total in df.columns:
+        return pd.to_numeric(df[total], errors="coerce").fillna(0)
+    return _row_total(df, EVENT_FAMILIES[label])
+
+
 def class_balance(df: pd.DataFrame, percentile: int = 90) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     total_days = int(len(df))
-    for label, cols in EVENT_FAMILIES.items():
-        s = _row_total(df, cols)
+    for label in EVENT_FAMILIES:
+        s = event_family_total(df, label)
         if s is None or s.dropna().empty:
             continue
         x = s.to_numpy()

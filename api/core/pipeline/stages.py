@@ -300,7 +300,42 @@ def forecast_stage() -> StageResult:
     if failed:
         warnings.append(f"Could not be forecast from the uploaded data: {', '.join(failed)}.")
         status = "amber"
+    flow_note, flow_warning = _flow_forecast()
+    receipt += flow_note
+    if flow_warning:
+        warnings.append(flow_warning)
+        status = "amber"
     return StageResult(receipt, warnings, status)
+
+
+def _flow_forecast() -> tuple[str, str | None]:
+    """Beds and overnight: forecast the patient-flow counts when the run has
+    them. Never fails the Forecast stage: a run without flow counts simply has
+    nothing to show on that page."""
+    from core import flow_forecast
+    from routers import flow
+
+    table = registry.get_df("daily_flow")
+    if table is None or table.empty:
+        flow.remember({"available": False, "reason": "no_flow_data"})
+        return "", None
+    try:
+        res = flow_forecast.compute(table)
+    except Exception as e:  # noqa: BLE001 - optional view; log the type only
+        log.warning("flow forecast failed: %s", type(e).__name__)
+        flow.remember({"available": False, "reason": "failed"})
+        return "", "The overnight and ward-admission forecast could not be made from this data."
+    finally:
+        del table
+        gc.collect()
+    flow.remember(res)
+    if not res.get("available"):
+        return "", "Too few recorded days to forecast overnight patients or ward admissions."
+    names = [s["label"].lower() for s in res["series"]]
+    note = f"; {' and '.join([', '.join(names[:-1]), names[-1]] if len(names) > 1 else names)} forecast"
+    skipped = res.get("skipped") or []
+    warning = (f"Not forecast: {', '.join(s['label'].lower() for s in skipped)}." if skipped else None)
+    return note, warning
 
 
 def _specialty_forecasts(forecast) -> tuple[list[str], list[str], list[str]]:
@@ -474,7 +509,7 @@ PRODUCES = {
 # The data_version clearers a step runs before it starts, so only what it owns
 # is forgotten (re-optimising keeps the tuned reorder settings).
 CLEARS = {
-    "forecast": ("forecast", "optimization"),
+    "forecast": ("forecast", "optimization", "flow"),
     "optimise": ("optimization_plan", "staff", "supply"),
     "recommend": ("actions",),
 }

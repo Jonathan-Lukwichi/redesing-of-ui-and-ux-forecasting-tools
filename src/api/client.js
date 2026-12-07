@@ -100,6 +100,11 @@ export const api = {
     last: (signal) => request('/api/forecast/last', { signal }),
   },
 
+  flow: {
+    // Beds and overnight: the last patient-flow forecast (read-only).
+    last: (signal) => request('/api/flow/last', { signal }),
+  },
+
   datasets: {
     inventory: (signal) => request('/api/datasets/inventory', { signal }),
     get: (id, signal) => request(`/api/datasets/${id}`, { signal }),

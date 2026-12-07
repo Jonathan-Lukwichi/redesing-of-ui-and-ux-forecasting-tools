@@ -86,10 +86,13 @@ def test_templates_with_different_columns_combine():
     assert old["spec_medicine"] == 4 and new["spec_medicine"] == 3
     # Negative counts are clipped to 0, as the offline pipeline does.
     assert new["accident_mva"] == 0
-    # *_all is dropped, so old-template violence reads 0 (spec section 11).
+    # *_all is dropped, so the old template's split reads 0 (spec section 11);
+    # the per-type total keeps its count in every layout (7 Dec 2026).
     assert "gunshot_all" not in clin.columns
-    assert not any(c.startswith("total_") for c in clin.columns)
+    totals = [c for c in clin.columns if c.startswith("total_")]
+    assert totals == list(datasets.VIOLENCE_TOTAL_COLUMNS)
     assert old["gunshot_male"] == 0 and new["gunshot_male"] == 1
+    assert old["total_gunshot"] == 2 and new["total_gunshot"] == 1
     # The hourly clinical table repeats each day's values across its 24 hours.
     day = hourly[hourly["date"] == "2023-04-15"]
     assert len(day) == 24

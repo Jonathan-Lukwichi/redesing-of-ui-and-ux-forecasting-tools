@@ -74,4 +74,5 @@ def test_inventory_counts_only_the_seven_source_files():
 
     out = asyncio.run(inventory())
     assert out["total"] == 7
-    assert len(out["items"]) == 12
+    # 7 source files + 5 operations files + the optional daily_flow table.
+    assert len(out["items"]) == 13

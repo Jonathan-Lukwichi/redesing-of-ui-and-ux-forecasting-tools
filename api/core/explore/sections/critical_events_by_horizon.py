@@ -7,7 +7,7 @@ from __future__ import annotations
 import pandas as pd
 
 from ..pipeline import AnalysisContext, GroupProfile
-from ..task3 import EVENT_FAMILIES
+from ..task3 import EVENT_FAMILIES, event_family_total
 
 
 _HORIZON_MULTIPLIER = {"day": 1, "week": 7, "month": 30}
@@ -19,12 +19,10 @@ def build_critical_events_by_horizon(
 ) -> dict:
     mult = _HORIZON_MULTIPLIER.get(horizon, 7)
     rows = []
-    for label, cols in EVENT_FAMILIES.items():
-        present = [c for c in cols if c in df.columns]
-        if not present:
-            continue
-        series = df[present].apply(pd.to_numeric, errors="coerce").fillna(0).sum(axis=1)
-        if series.dropna().empty:
+    for label in EVENT_FAMILIES:
+        # Per-type violence totals when present: right in every register layout.
+        series = event_family_total(df, label)
+        if series is None or series.dropna().empty:
             continue
         mean = float(series.mean())
         rows.append({

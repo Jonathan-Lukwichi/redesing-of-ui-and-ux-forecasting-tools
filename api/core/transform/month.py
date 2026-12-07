@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from core.transform import TransformError, clinical, extract, reader
+from core.transform import TransformError, clinical, extract, flow as flow_counts, reader
 
 log = logging.getLogger("healthforecast.transform")
 
@@ -25,6 +25,9 @@ class MonthTables:
     hourly: pd.DataFrame     # days x 24 grid of arrival_count
     clinical: pd.DataFrame   # per-day clinical counts, before unify/aggregate
     receipt: dict
+    # Daily patient-flow counts (transform/flow.py); None when the month's
+    # flow columns could not be read. Never blocks the month's other tables.
+    flow: pd.DataFrame | None = None
 
 
 def _nonempty(df: pd.DataFrame) -> pd.DataFrame:
@@ -41,6 +44,7 @@ def transform_month(raw: bytes, filename: str) -> MonthTables:
 
     phase = "workbook"
     failed = None
+    public = None
     sheet = None
     try:
         sheet = reader.read_sheet(raw)
@@ -50,6 +54,12 @@ def transform_month(raw: bytes, filename: str) -> MonthTables:
         hourly = _nonempty(extract.extract_hourly_data(sheet, year, month, filename, log))
         phase = "clinical reasons"
         clin = _nonempty(clinical.extract_clinical_data(sheet, year, month, filename, log))
+        try:
+            flow_df = flow_counts.extract_flow_counts(sheet, year, month)
+            flow_df = flow_df if not flow_df.empty else None
+        except Exception as fe:  # noqa: BLE001 - optional table: log the type only
+            log.warning("  %s: patient-flow counts skipped (%s)", filename, type(fe).__name__)
+            flow_df = None
         # The offline pipeline's order: clean (phase 2), then reconcile (2b).
         phase = "cleaning"
         daily = extract.clean_data(daily, log)
@@ -59,6 +69,10 @@ def transform_month(raw: bytes, filename: str) -> MonthTables:
         failed = phase
         # The type name only: the message may quote a register cell.
         failed_type = type(e).__name__
+        # A TransformError (the clinical header guard) already carries a safe
+        # public message naming file, template, fields and columns: keep it.
+        if isinstance(e, TransformError):
+            public = e.public_message
     finally:
         # The grid holds patient rows: drop it, and this frame's reference to
         # the bytes, before returning or raising.
@@ -67,7 +81,7 @@ def transform_month(raw: bytes, filename: str) -> MonthTables:
     # holds the original exception, whose text may quote a cell value.
     if failed is not None:
         log.warning("  %s: %s in the %s phase", filename, failed_type, failed)
-        raise TransformError(f"{filename}: could not read the {failed} section")
+        raise TransformError(public or f"{filename}: could not read the {failed} section")
 
     receipt = {
         "file": filename,
@@ -78,4 +92,4 @@ def transform_month(raw: bytes, filename: str) -> MonthTables:
         "clinical_columns": int(len(clin.columns)),
     }
     log.info("  %s: %d days, %d arrivals", filename, receipt["days"], receipt["arrivals"])
-    return MonthTables(year, month, sha256, daily, hourly, clin, receipt)
+    return MonthTables(year, month, sha256, daily, hourly, clin, receipt, flow_df)

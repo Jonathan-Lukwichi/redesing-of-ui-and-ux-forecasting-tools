@@ -26,6 +26,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from core.datasets import VIOLENCE_TOTAL_COLUMNS
 from core.transform import TransformError
 from core.transform.assemble import assemble
 from core.transform.month import transform_month
@@ -57,6 +58,10 @@ def _month_rows(df: pd.DataFrame, ym: str) -> pd.DataFrame:
 
 def _compare(got: pd.DataFrame, exp: pd.DataFrame) -> str:
     """'OK', or why the month differs: column names and counts only."""
+    # The per-type violence totals were added to clinical_daily on 7 Dec 2026;
+    # pure files written before that lack them, so compare without them.
+    added = [c for c in VIOLENCE_TOTAL_COLUMNS if c in got.columns and c not in exp.columns]
+    got = got.drop(columns=added)
     if list(got.columns) != list(exp.columns):
         missing = [c for c in exp.columns if c not in got.columns]
         extra = [c for c in got.columns if c not in exp.columns]

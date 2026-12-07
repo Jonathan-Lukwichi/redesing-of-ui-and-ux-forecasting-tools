@@ -13,8 +13,12 @@ functions. Changes from the source, and only these:
     same 0 from the source's NaN fill, so a subset of months matches the
     full-rebuild files column for column.
 
-Purify's dropping of total_* and *_all columns is kept on purpose: it zeroes
-36 old-template clinical columns (spec section 11).
+Purify's dropping of total_* and *_all columns is kept, with one addition
+(7 Dec 2026): the eight per-type violence totals in
+datasets.VIOLENCE_TOTAL_COLUMNS stay in clinical_daily. Without them violence
+and falls read 0 for every month before Aug 2024, whose registers carry one
+column per violence type (or a race split), not the male/female/child split.
+The split columns are unchanged; the totals are added after them.
 
 quality_checks ports scripts/validate_pure_datasets.py and adds the
 zero-arrival-day warning from spec section 11.
@@ -30,11 +34,13 @@ _SCHEMAS = {
     "hourly_arrival": datasets.HOURLY_ARRIVAL,
     "clinical_daily": datasets.CLINICAL_DAILY,
     "clinical_hourly": datasets.CLINICAL_HOURLY,
+    "daily_flow": datasets.DAILY_FLOW,
 }
 
 
 def assemble(months: list[MonthTables]) -> dict[str, pd.DataFrame]:
-    """The four pure tables from a list of transformed months."""
+    """The four pure tables from a list of transformed months, plus the
+    optional daily_flow table when at least one month's flow counts were read."""
     if not months:
         raise ValueError("no months to assemble")
     daily = pd.concat([m.daily for m in months], ignore_index=True)
@@ -47,6 +53,9 @@ def assemble(months: list[MonthTables]) -> dict[str, pd.DataFrame]:
         "clinical_daily": _pure_clinical(clin),
         "clinical_hourly": _pure_hourly_clinical(clin, hourly),
     }
+    flows = [m.flow for m in months if getattr(m, "flow", None) is not None]
+    if flows:
+        tables["daily_flow"] = _pure_flow(pd.concat(flows, ignore_index=True))
     return {k: _schema_order(df, _SCHEMAS[k]) for k, df in tables.items()}
 
 
@@ -115,6 +124,15 @@ def _pure_daily(df: pd.DataFrame) -> pd.DataFrame:
     return pure.sort_values("date").drop_duplicates("date").reset_index(drop=True)
 
 
+def _pure_flow(df: pd.DataFrame) -> pd.DataFrame:
+    """Daily flow counts; NaN (a column the month's register lacks) stays NaN."""
+    pure = df.copy()
+    pure["date"] = pd.to_datetime(pure["date"]).dt.strftime("%Y-%m-%d")
+    for col in datasets.DAILY_FLOW.expected_columns[1:]:
+        pure[col] = pd.to_numeric(pure[col], errors="coerce").astype("float32")
+    return pure.sort_values("date").drop_duplicates("date").reset_index(drop=True)
+
+
 def _pure_hourly(df: pd.DataFrame) -> pd.DataFrame:
     pure = df[["date", "hour", "arrival_count"]].copy()
     pure["date"] = pd.to_datetime(pure["date"]).dt.strftime("%Y-%m-%d")
@@ -132,10 +150,13 @@ def _pure_clinical(df: pd.DataFrame) -> pd.DataFrame:
     derived_prefix = tuple(["total_"])
     derived_suffix = tuple(["_all"])
     metadata = {"year", "month", "day", "source_file"}
+    # ...except one total per violence type, the only count of it that is
+    # right in every register layout (see the module docstring).
+    keep_totals = set(datasets.VIOLENCE_TOTAL_COLUMNS)
 
     drop_cols = {
         c for c in df.columns
-        if c.startswith(derived_prefix)
+        if (c.startswith(derived_prefix) and c not in keep_totals)
         or c.endswith(derived_suffix)
         or c in metadata
     }

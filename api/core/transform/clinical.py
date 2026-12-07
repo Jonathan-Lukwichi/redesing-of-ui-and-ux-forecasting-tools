@@ -5,13 +5,21 @@ audited). Changes from the source, and only these:
   - extract_clinical_data takes (sheet, year, month, label, logger) instead of
     a path, and does not read the file itself;
   - its error log no longer embeds the exception message or a traceback, which
-    could carry a register cell value; the exception type name is logged.
+    could carry a register cell value; the exception type name is logged;
+  - HeaderMismatchError is a TransformError, and its message names the file,
+    the template, the fields, their columns and the expected labels, never the
+    header text found in the sheet.
+Ported on 7 Dec 2026 from the source's fix of the same day: layouts B_WIDE,
+C_EARLY and C_NO_SA, their mappings and subtotal-detection columns, and the
+header guard (HEADER_ANCHORS, check_header_anchors).
 Only aggregate counts leave this module: no names, no IDs.
 """
 import calendar
 from datetime import datetime
 
 import pandas as pd
+
+from core.transform import TransformError
 
 # =============================================================================
 # TEMPLATE VERSION DETECTION
@@ -28,7 +36,14 @@ def detect_template_version(df):
     col5 = str(df.iloc[1, 5]).strip() if pd.notna(df.iloc[1, 5]) else ""
 
     if "Death" in col5:
-        return "C"  # Apr 2023+ (new format)
+        # Aug 2024+: violence split Male/Female/Child, 'Male' under Gun shot in col 122.
+        # Apr 2023 - Jul 2024: one column per violence type; everything from 122 differs.
+        if len(df.columns) > 122 and str(df.iloc[2, 122]).strip().lower() == "male":
+            # Aug-Sep 2024: no Sexual Assault group, Domestic Violence starts at 125
+            if "sexual" not in str(df.iloc[1, 125]).lower():
+                return "C_NO_SA"
+            return "C"
+        return "C_EARLY"
 
     # Old format — distinguish A_EARLY vs A vs B by where Medicine is
     def _h(c):
@@ -41,7 +56,12 @@ def detect_template_version(df):
     if "Medicine" in col31:
         return "A"  # Standard 2019 format (May, Jul, Aug, ...)
     if "Medicine" in col33:
-        return "B"  # 2021-Mar2023 format
+        # Apr 2022 - Mar 2023: 8 extra nationality columns before Age/Gender shift
+        # every column >= 94 by +8 (304 columns instead of 296). Found 7 Dec 2026:
+        # MAPPING_B read nationality columns as age and gender for that year.
+        if len(df.columns) > 106 and str(df.iloc[1, 106]).strip().lower() == "male":
+            return "B_WIDE"
+        return "B"  # 2020-Mar2022 format
     return "B"      # Default to B if unclear
 
 
@@ -133,6 +153,10 @@ MAPPING_B = {  # 2021-Mar2023 format
     "tb": 185, "malaria": 186, "jaundice_adult": 187, "measles": 188, "meningitis": 189,
 }
 
+MAPPING_B_WIDE = {  # Apr 2022 - Mar 2023: MAPPING_B with columns >= 94 shifted +8
+    k: ([c + 8 if c >= 94 else c for c in v] if isinstance(v, list) else (v + 8 if v >= 94 else v))
+    for k, v in MAPPING_B.items()}
+
 MAPPING_C = {  # Apr 2023+ format (new)
     # Death on arrival
     "death_on_arrival": 5,
@@ -181,6 +205,104 @@ MAPPING_C = {  # Apr 2023+ format (new)
     "tb": 211, "malaria": 212, "jaundice_adult": 213, "measles": 214, "meningitis": 215,
 }
 
+# Header guard (7 Dec 2026): the mappings are fixed column numbers, so a layout change
+# would otherwise be read silently from the wrong columns. For each template, check one
+# anchor per group of columns against its header label (rows 1-2, lower case, no spaces).
+HEADER_ANCHORS = {
+    "spec_medicine": "medicine", "spec_psychiatry": "psychiatry",
+    "age_0_5": "0-5", "age_12_plus": "12",
+    "gender_male": "male", "gender_female": "female",
+    "accident_mva": "mva", "gunshot_all": "gunshot", "gunshot_male": "gunshot", "domestic_violence_male": "domestic",
+    "dog_bite": "dog", "substance_heroin": "heroin", "transport_car": "car",
+    "needle_prick": "needle", "miscarriage": "carri", "to_theatre": "theatre",  # header spells it "misscarriauge"
+    "tb": "tb", "meningitis": "mening",
+}
+
+
+class HeaderMismatchError(TransformError):
+    """Raised (and never swallowed) when mapped columns do not match the headers.
+    Its public_message is safe to show: it names the file, the template, the
+    fields, their columns and the expected labels, never a cell's text."""
+
+
+def _col_letter(col):
+    """0-based column index -> Excel column letters (0 -> A, 26 -> AA)."""
+    s, n = "", col + 1
+    while n:
+        n, r = divmod(n - 1, 26)
+        s = chr(65 + r) + s
+    return s
+
+
+def check_header_anchors(df, mapping, version, filename):
+    bad = []
+    for field, expect in HEADER_ANCHORS.items():
+        if field not in mapping:
+            continue
+        col = mapping[field][0] if isinstance(mapping[field], list) else mapping[field]
+        if col >= len(df.columns):
+            bad.append(f"{field} (column {_col_letter(col)} missing)")
+            continue
+        lab = " ".join(str(df.iloc[r, col]) for r in (1, 2) if pd.notna(df.iloc[r, col]))
+        lab = lab.lower().replace(" ", "")
+        if expect == "male":
+            ok = "male" in lab and "female" not in lab
+        else:
+            ok = expect in lab
+        if not ok:
+            # The label found is not quoted: the app never echoes a cell's text.
+            bad.append(f"{field} (column {_col_letter(col)} is not headed '{expect}')")
+    if bad:
+        shown = "; ".join(bad[:6]) + (f"; and {len(bad) - 6} more" if len(bad) > 6 else "")
+        raise HeaderMismatchError(
+            f"{filename}: the clinical columns do not match the headers of register "
+            f"template {version}, so this layout is not supported yet and the clinical "
+            f"column mapping needs updating. Out of place: {shown}")
+
+
+MAPPING_C_EARLY = {  # Apr 2023 - Jul 2024 (253 columns); matched to MAPPING_C by header label
+    "death_on_arrival": 5,
+    "spec_medicine": 35, "spec_orthopaedics": 36, "spec_surgery": 37,
+    "spec_gynae": 38, "spec_maternity": 39, "spec_paediatrics": 40, "spec_psychiatry": 41,
+    "age_0_5": 98, "age_5_12": 99, "age_12_plus": 100,
+    "gender_male": 102, "gender_female": 103,
+    "accident_mva": 118, "accident_pva": 119, "accident_train": 120, "accident_mba": 121,
+    # Violence: one column per type, no sex/child split and no sexual-assault column
+    "gunshot_all": 122, "domestic_violence_all": 123, "human_bite_all": 124,
+    "common_assault_all": 125, "stab_wound_all": 126, "falls_all": 127, "mob_justice_all": 128,
+    "hypertension_screen_45plus": 129, "hypertension_screen_18_44": 130,
+    "hypertension_requiring_treatment": 131,
+    "diabetes_screen_18_44": 132, "diabetes_screen_45plus": 133,
+    "suicide_attempt_18plus": 136, "suicide_attempt_under18": 137,
+    "born_alive_before_arrival": 138, "maternal_death_in_facility": 139,
+    "sexual_assault_case_seen": 140, "sexual_assault_pep_issued": 141,
+    "bee_sting": 145, "insect_bite": 146, "snake_bite": 147,
+    "spider_bite": 148, "scorpion_bite": 149, "dog_bite": 150,
+    "substance_heroin": 151, "substance_tablets": 152, "substance_nyaope": 153,
+    "substance_flakka": 154, "substance_unknown": 155,
+    "poisoning_accidental": 156, "poisoning_malicious": 157,   # labels 'Poison | Accidental', 'Other'
+    "transport_car": 176, "transport_ambulance": 177, "transport_helicopter": 178,
+    "needle_prick": 179, "blood_splash": 180, "body_fluid_exposure": 181,
+    "gynae_emergency": 185, "ectopic_pregnancy": 186, "miscarriage": 187, "vaginal_bleeding": 188,
+    "blocked_catheter": 189, "peg_tube_out": 190, "vp_shunt_blocked": 191,
+    "to_theatre": 192, "from_theatre": 193,
+    "tb": 194, "malaria": 195, "jaundice_adult": 196, "measles": 197, "meningitis": 198,
+}
+
+# Aug-Sep 2024 (267 columns): MAPPING_C without the sexual-assault violence group, columns >= 125 minus 3
+MAPPING_C_NO_SA = {
+    k: (v - 3 if v >= 125 else v)
+    for k, v in MAPPING_C.items()
+    if k not in ("sexual_assault_male", "sexual_assault_female", "sexual_assault_child")
+}
+
+# Template version -> mapping (the source's if/elif chain, as a table).
+MAPPINGS = {
+    "A_EARLY": MAPPING_A_EARLY, "A": MAPPING_A,
+    "B": MAPPING_B, "B_WIDE": MAPPING_B_WIDE,
+    "C_EARLY": MAPPING_C_EARLY, "C_NO_SA": MAPPING_C_NO_SA, "C": MAPPING_C,
+}
+
 # Unified output columns — all possible fields (missing ones filled with 0)
 ALL_CLINICAL_FIELDS = sorted(set(
     [k for k in MAPPING_A if not isinstance(MAPPING_A[k], list)] +
@@ -218,14 +340,8 @@ def extract_clinical_data(sheet, year, month, label, logger):
 
         # Detect template version
         version = detect_template_version(df)
-        if version == "A_EARLY":
-            mapping = MAPPING_A_EARLY
-        elif version == "A":
-            mapping = MAPPING_A
-        elif version == "B":
-            mapping = MAPPING_B
-        else:
-            mapping = MAPPING_C
+        mapping = MAPPINGS.get(version, MAPPINGS["C"])
+        check_header_anchors(df, mapping, version, filename)
 
         logger.info("    Template version: {} ({} clinical columns)".format(version, len(mapping)))
 
@@ -258,10 +374,12 @@ def extract_clinical_data(sheet, year, month, label, logger):
 
         # Determine which columns to use for subtotal row detection
         # Specialties + demographics columns are good indicators
-        if version == "C":
+        if version in ("C", "C_EARLY", "C_NO_SA"):
             detect_cols = [35, 36, 37, 38, 39, 40, 41, 98, 99, 100, 102, 103]
         elif version == "B":
             detect_cols = [33, 36, 38, 41, 42, 43, 46, 94, 95, 96, 98, 99]
+        elif version == "B_WIDE":
+            detect_cols = [33, 36, 38, 41, 42, 43, 46, 102, 103, 104, 106, 107]
         elif version == "A_EARLY":  # June 2019: standard A detect_cols shifted -5
             detect_cols = [26, 29, 31, 34, 35, 36, 39, 87, 88, 89, 91, 92]
         else:  # A
@@ -313,6 +431,8 @@ def extract_clinical_data(sheet, year, month, label, logger):
 
         return pd.DataFrame(daily_records)
 
+    except HeaderMismatchError:
+        raise
     except Exception as e:
         logger.error("  Error extracting {}: {}".format(filename, type(e).__name__))
         return pd.DataFrame()
