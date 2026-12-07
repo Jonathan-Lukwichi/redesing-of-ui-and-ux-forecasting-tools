@@ -45,11 +45,11 @@ function FlowChart({ series, title, note }) {
         ]}
         xLabels={[`−${weeks} weeks`, '', 'Last day', '+7 days']}
         height={240}
-        ariaLabel={`${title}: last ${weeks} weeks and the next 7 days with a 95% range`}
+        ariaLabel={`${title}: last ${weeks} weeks and the next 7 days with a likely range`}
       />
       <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--text-3)', marginTop: 6, flexWrap: 'wrap' }}>
         <span><span className="dot" style={{ color: '#475569' }} /> Recorded</span>
-        <span><span className="dot" style={{ color: 'var(--accent)' }} /> Expected, with its 95% range shaded</span>
+        <span><span className="dot" style={{ color: 'var(--accent)' }} /> Expected, with its likely range shaded</span>
       </div>
     </Card>
   );
@@ -167,7 +167,7 @@ export default function BedsOvernight() {
       <Card>
         <Card.Header>
           <Card.Title>The next 7 days</Card.Title>
-          <Card.Description>Expected value with its 95% range, and the usual figure: the average of the same weekday over the last 8 recorded weeks.</Card.Description>
+          <Card.Description>Expected value with its likely range, and the usual figure: the average of the same weekday over the last 8 recorded weeks.</Card.Description>
         </Card.Header>
         <div className="table-scroll" role="region" tabIndex={0} aria-label="Data table (scrolls sideways on small screens)">
           <table className="tbl">

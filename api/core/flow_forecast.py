@@ -14,6 +14,11 @@ weekday-average error by about 37% for carry-over patients and 7% for all ward
 admissions, a week ahead. Each forecast day also carries ``usual``: the mean of
 the last 8 recorded days of the same weekday, the simple rule it is compared to.
 
+The interval is the model's nominal 95% interval, but on a weekly backtest over
+2025 it held the actual value on 86% of nights for carry-over patients (90-96%
+for admissions), because carry-over is spiky. The page therefore calls it the
+"likely range", never a 95% range.
+
 Blank days are NaN, never 0: a day with no patient rows; a month whose
 register has no carry-over rows (carry-over was recorded from Aug 2022); and,
 for admissions, a day with no outcome ticked at all.
