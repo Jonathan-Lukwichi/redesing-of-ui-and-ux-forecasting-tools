@@ -104,3 +104,14 @@ def test_no_flow_data():
 def test_too_few_days_skips_the_series():
     res = flow_forecast.compute(_synthetic(60))
     assert res["available"] is False and len(res["skipped"]) == 3
+
+
+def test_recording_gaps_are_flagged():
+    df = _synthetic()
+    assert not any(s["recording_gaps"] for s in flow_forecast.compute(df)["series"])
+    last = df.index[-90:]
+    df.loc[last[::2], "carry_over_patients"] = 0      # half the recent days written as 0
+    res = flow_forecast.compute(df)
+    night = res["series"][0]
+    assert night["recording_gaps"] is True and night["zero_share"] >= 0.5
+    assert res["series"][1]["recording_gaps"] is False

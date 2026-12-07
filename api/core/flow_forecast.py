@@ -19,6 +19,12 @@ The interval is the model's nominal 95% interval, but on a weekly backtest over
 for admissions), because carry-over is spiky. The page therefore calls it the
 "likely range", never a 95% range.
 
+Recording gaps: each series carries ``zero_share``, the share of the last 90
+recorded days with a count of 0. Days with no carry-over rows rose from about
+15% (2022-23) to more than half (2025), while the count on other days stayed
+near 40-46: carry-over rows are often not written, so a 0 is not an empty unit.
+Above 30% the series is flagged ``recording_gaps`` and the page warns.
+
 Blank days are NaN, never 0: a day with no patient rows; a month whose
 register has no carry-over rows (carry-over was recorded from Aug 2022); and,
 for admissions, a day with no outcome ticked at all.
@@ -40,6 +46,8 @@ HORIZON = 7
 HISTORY_DAYS = 56
 FIT_YEARS = 3
 MIN_DAYS = 120
+GAP_WINDOW = 90          # recorded days checked for recording gaps
+GAP_SHARE = 0.30         # above this share of zero days the page warns
 MODEL_NAME = "SARIMAX(1,0,1)(1,0,1,7)"
 SERIES = (
     ("carry_over_patients", "Overnight patients"),
@@ -116,8 +124,12 @@ def _one(sid: str, label: str, s: pd.Series) -> dict:
         if sid == "carry_over_patients":
             row["night_of"] = (d - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
         days.append(row)
+    recent = rec.tail(GAP_WINDOW)
+    zero_share = round(float((recent == 0).mean()), 2) if len(recent) else None
     return {
         "id": sid, "label": label, "model": MODEL_NAME, "fitted_days": n,
+        "zero_share": zero_share,
+        "recording_gaps": bool(zero_share is not None and zero_share > GAP_SHARE),
         "fit_start": start.strftime("%Y-%m-%d"),
         "history": [{"date": d.strftime("%Y-%m-%d"),
                      "value": None if pd.isna(v) else round(float(v), 1)} for d, v in hist.items()],

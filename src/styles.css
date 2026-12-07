@@ -1112,6 +1112,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; min-height: 
 }
 .ui-card-dashed { border-style: dashed; background: var(--surface-2); }
 .ui-card[data-tone="danger"] { border-color: var(--danger-border); background: var(--danger-tint); }
+.ui-card[data-tone="warning"] { border-color: var(--warning); background: var(--warning-soft); }
 
 .ui-card-header {
   display: flex;
