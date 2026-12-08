@@ -601,7 +601,7 @@ function ForecastResult({ data, horizonId, weekly, badge, onValidate, validating
 
   const unit = weekly ? 'week' : 'day';
   const engineLabel = data.requested_model === 'ml' ? 'Best ML model' : 'Best statistical model';
-  const alias = data.requested_alias || data.model_used;
+  const alias = data.requested_alias || engineLabel;
   const specialty = data.requested_specialty;
   const tier = data.confidence_tier;
   const tierColor = (TIER_STYLE[tier] || { fg: C.muted }).fg;

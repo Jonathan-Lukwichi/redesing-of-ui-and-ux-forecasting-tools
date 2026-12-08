@@ -514,7 +514,7 @@ function ForecastResult({ data, horizonId, badge, onValidate, validating }) {
   }
 
   const engineLabel = data.requested_model === 'ml' ? 'Best ML model' : 'Best statistical model';
-  const alias = data.requested_alias || data.model_used;
+  const alias = data.requested_alias || engineLabel;
   const confidence = data.confidence_pct;
   const total = days.reduce((s, d) => s + d.predicted, 0);
   const avg = total / days.length;

@@ -130,16 +130,16 @@ export default function PatientFlowSection() {
 
       <div className="grid-kpi">
         <KPI label="Next night" value={next ? r0(next.expected) : '—'} unit="patients overnight"
-          foot={next ? `${nightGaps ? 'rough guide · ' : ''}night of ${dayLabel(next.night_of)} · range ${range(next)}${next.usual != null ? ` · usual ${r0(next.usual)}` : ''}` : 'not forecast'}
+          foot={next ? `night of ${dayLabel(next.night_of)} · range ${range(next)}${next.usual != null ? ` · usual ${r0(next.usual)}` : ''}` : 'not forecast'}
           spark={night ? night.history.slice(-14).map((h) => h.value ?? 0) : undefined} sparkColor="var(--brand)" />
         <KPI label="Busiest night this week" value={busiest ? r0(busiest.expected) : '—'} unit="patients"
-          foot={busiest ? `${nightGaps ? 'rough guide · ' : ''}night of ${dayLabel(busiest.night_of)} · up to ${r0(busiest.high)}` : 'not forecast'}
+          foot={busiest ? `night of ${dayLabel(busiest.night_of)} · up to ${r0(busiest.high)}` : 'not forecast'}
           spark={nights.map((d) => d.expected)} sparkColor="var(--warning)" />
         <KPI label="Ward admissions, next 7 days" value={ward ? r0(wardTotal) : '—'} unit="patients"
           foot={ward ? `about ${r0(wardTotal / Math.max(1, wardDays.length))} a day${wardUsual != null ? ` · usual week ${r0(wardUsual)}` : ''}` : 'not forecast'}
           spark={wardDays.map((d) => d.expected)} sparkColor="var(--accent)" />
         <KPI label="Nights above the usual" value={night ? above.length : '—'} unit={night ? `of ${nights.length}` : ''}
-          foot={night ? `${nightGaps ? 'rough guide · ' : ''}expected more than 10% above the same weekday’s recent average` : 'not forecast'} />
+          foot={night ? `expected more than 10% above the same weekday’s recent average` : 'not forecast'} />
       </div>
 
       <CardGrid minItemWidth={320}>
@@ -192,15 +192,13 @@ export default function PatientFlowSection() {
       <Card tone="info">
         <Card.Header><Card.Title>For planning</Card.Title></Card.Header>
         <Card.Description>
-          {busiest && !nightGaps
+          {busiest
             ? <>The busiest night is expected on {dayLabel(busiest.night_of)}, with about {r0(busiest.expected)} patients staying in the unit (up to {r0(busiest.high)}). </>
             : null}
           {busiestWard
             ? <>Ward requests are highest on {dayLabel(busiestWard.date)} (about {r0(busiestWard.expected)}). </>
             : null}
-          {nightGaps
-            ? 'Plan ward beds for the upper end of the range. Hold overnight cover decisions until the overnight recording is confirmed. '
-            : 'Plan overnight cover and ward beds for the upper end of the range on the nights marked above the usual. '}
+          Plan overnight cover and ward beds for the upper end of the range on the nights marked above the usual.{' '}
           The range, not the single number, is what keeps a busy day from becoming a shortfall.
         </Card.Description>
       </Card>

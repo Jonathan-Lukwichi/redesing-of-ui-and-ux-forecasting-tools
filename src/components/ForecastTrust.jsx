@@ -18,24 +18,15 @@
  */
 import { TOKENS as C } from './trustTokens';
 
-// How often the stated range held the real number, in words rather than a score.
-function rangeNote(coveragePct) {
-  if (coveragePct == null) return '';
-  if (coveragePct >= 90) return '; the stated range held the real number almost every day';
-  if (coveragePct >= 75) return '; the stated range held the real number on most days';
-  return '; the stated range missed often, so allow extra margin';
-}
-
 function state(data) {
   if (!data) return null;
-  const horizon = (data.forecast || []).length;
 
   if (data.is_backtest && data.backtest) {
     const bt = data.backtest;
     return {
       tone: 'strong',
       label: 'Checked against what happened',
-      detail: `Over these ${bt.n_compared} day${bt.n_compared === 1 ? '' : 's'} the forecast was out by ${Math.round(bt.mae)} patients a day on average.`,
+      detail: `Compared with what really happened over these ${bt.n_compared} day${bt.n_compared === 1 ? '' : 's'}. Plan with the shaded range, not the single number.`,
     };
   }
 
@@ -51,7 +42,7 @@ function state(data) {
       // and the API strips them for everyone else (api/core/disclosure.py).
       detail: beats === false
         ? 'At this horizon the model does no better than assuming next week repeats last week. Plan with the range, and prefer the other engine.'
-        : `Typically within ${Math.round(v.horizon_mae)} patients a day${rangeNote(v.pi_coverage_pct)}.`,
+        : 'Checked against past weeks at this horizon. Plan with the shaded range, not the single number.',
     };
   }
 
@@ -59,16 +50,14 @@ function state(data) {
     return {
       tone: 'caution',
       label: 'Too few cases to score',
-      detail: 'Numbers this small make an accuracy percentage unstable. Use the range, not the single number.',
+      detail: 'Numbers this small swing a lot from day to day. Use the range, not the single number.',
     };
   }
 
   return {
     tone: 'unknown',
     label: 'Not yet backtested',
-    detail: horizon > 1
-      ? `The engine's own error estimate is measured one day ahead, so it does not describe this ${horizon}-day forecast. Run a backtest to see how it really performs.`
-      : "The engine's own error estimate has not been checked against held-out data yet.",
+    detail: 'This forecast has not been checked against past weeks yet. Plan with the shaded range.',
   };
 }
 

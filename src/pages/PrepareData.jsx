@@ -21,7 +21,8 @@ export default function PrepareData({ onNavigate }) {
       .then((r) => {
         setGroups(r);
         const firstBuilt = r.items.find((it) => it.built);
-        if (firstBuilt) setSelectedId(firstBuilt.spec.id);
+        // Select it the way a click does, so its preview and quality load too.
+        if (firstBuilt) onSelect(firstBuilt.spec.id);
       })
       .catch((e) => { if (e.name !== 'AbortError') setError(e.message); });
     return () => ctrl.abort();

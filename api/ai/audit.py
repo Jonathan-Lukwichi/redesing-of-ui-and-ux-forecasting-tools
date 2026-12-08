@@ -109,5 +109,5 @@ def stats() -> dict[str, Any]:
         "total_cost_usd": round(total_cost, 6),
         "first_event":    first,
         "last_event":     last,
-        "log_file":       str(_FILE),
+        "log_file":       _FILE.name,   # file name only: never send a local path to the client
     }
