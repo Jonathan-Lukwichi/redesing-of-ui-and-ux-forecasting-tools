@@ -210,6 +210,11 @@ def _ingest_csv(schema: DatasetSchema, raw: bytes, filename: str) -> dict[str, A
     """Parse + validate + register the raw bytes of a CSV against a schema.
     Shared by the upload and fetch endpoints."""
     df = _parse_csv(raw)
+    if schema.id == "clinical_daily":
+        # Clinical files made before the total_<violence> columns existed are
+        # still valid: the totals are rebuilt from the split columns they hold.
+        from core.transform.clinical import fill_violence_totals
+        df = fill_violence_totals(df)
     meta = _build_metadata(schema, df, filename, raw)
 
     if meta["missing_required"]:

@@ -472,6 +472,30 @@ def unify_violence_columns(df):
     return df
 
 
+def fill_violence_totals(df):
+    """Add any missing total_<type> column to an uploaded clinical_daily table.
+
+    Clinical CSVs built before the total columns existed carry only the
+    per-type split (*_all and/or *_male/_female/_child). The total follows the
+    same rule as unify_violence_columns (the *_all count when above 0, else
+    male + female + child), but nothing else is added, so the uploaded table
+    keeps exactly its own columns plus the totals.
+    """
+    import pandas as pd
+    for vtype in ['gunshot', 'sexual_assault', 'domestic_violence', 'human_bite',
+                  'common_assault', 'stab_wound', 'mob_justice', 'falls']:
+        total = "total_{}".format(vtype)
+        if total in df.columns:
+            continue
+        def col(name):
+            return (pd.to_numeric(df[name], errors="coerce").fillna(0)
+                    if name in df.columns else pd.Series(0, index=df.index))
+        split = col(vtype + "_male") + col(vtype + "_female") + col(vtype + "_child")
+        whole = col(vtype + "_all")
+        df[total] = whole.where(whole > 0, split)
+    return df
+
+
 # =============================================================================
 # AGGREGATE COLUMNS
 # =============================================================================
