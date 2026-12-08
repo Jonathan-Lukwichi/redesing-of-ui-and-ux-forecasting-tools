@@ -101,8 +101,10 @@ export const api = {
   },
 
   flow: {
-    // Beds and overnight: the last patient-flow forecast (read-only).
+    // Patient flow (Explore): the last overnight and ward-admission forecast,
+    // and the triage priority figures (read-only).
     last: (signal) => request('/api/flow/last', { signal }),
+    triage: (signal) => request('/api/flow/triage', { signal }),
   },
 
   datasets: {

@@ -8,7 +8,6 @@ import PrepareData from './pages/PrepareData';
 import ExploreData from './pages/ExploreData';
 import Task1Forecast from './pages/Task1Forecast';
 import Task2Forecast from './pages/Task2Forecast';
-import BedsOvernight from './pages/BedsOvernight';
 import StaffPlanner from './pages/StaffPlanner';
 import SupplyPlanner from './pages/SupplyPlanner';
 import Optimization from './pages/Optimization';
@@ -29,7 +28,6 @@ const PAGES = {
   explore:              { C: ExploreData,   scope: 'data:read', step: 'arrivals' },
   'forecast-total':     { C: Task1Forecast, scope: 'forecast:read', step: 'forecast' },
   'forecast-specialty': { C: Task2Forecast, scope: 'forecast:read', step: 'forecast' },
-  beds:                 { C: BedsOvernight, scope: 'forecast:read', step: 'forecast' },
   staff:                { C: StaffPlanner,  scope: 'staff:read', step: 'staff' },
   supply:               { C: SupplyPlanner, scope: 'supply:read', step: 'supply' },
   optimize:             { C: Optimization,  anyScope: ['staff:read', 'supply:read'], step: 'optimise' },

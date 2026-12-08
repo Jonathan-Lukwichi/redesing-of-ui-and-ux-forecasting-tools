@@ -226,9 +226,28 @@ def analyse_stage() -> StageResult:
     staff_part = analyse_staff()
     supply_part = analyse_supply()
     parts = (staff_part, supply_part, arrivals)
-    return StageResult("; ".join(p.receipt for p in parts),
+    triage_note = _triage_stats()
+    return StageResult("; ".join(p.receipt for p in parts) + triage_note,
                        [w for p in parts for w in p.warnings],
                        "amber" if any(p.status == "amber" for p in parts) else "done")
+
+
+def _triage_stats() -> str:
+    """Triage priority figures for Explore, when the run's flow table has the
+    triage columns. Never fails the Analyse stage."""
+    from core import triage_stats
+    from routers import flow
+
+    table = registry.get_df("daily_flow")
+    try:
+        res = triage_stats.compute(table)
+    except Exception as e:  # noqa: BLE001 - optional section; log the type only
+        log.warning("triage figures failed: %s", type(e).__name__)
+        res = {"available": False, "reason": "failed"}
+    finally:
+        del table
+    flow.remember_triage(res)
+    return "; triage priority mix" if res.get("available") else ""
 
 
 def analyse_arrivals() -> StageResult:

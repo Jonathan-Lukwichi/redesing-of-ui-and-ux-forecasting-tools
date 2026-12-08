@@ -32,6 +32,23 @@ def _clear() -> None:
 
 data_version.register("flow", _clear)
 
+# Triage priority figures (core/triage_stats.py), made by the Analyse stage.
+_TRIAGE: Optional[Dict[str, Any]] = None
+
+
+def remember_triage(result: Dict[str, Any]) -> None:
+    global _TRIAGE
+    _TRIAGE = {"ran_at": datetime.now().isoformat(timespec="seconds"),
+               "data_version": data_version.current(), "result": result}
+
+
+def _clear_triage() -> None:
+    global _TRIAGE
+    _TRIAGE = None
+
+
+data_version.register("triage", _clear_triage)
+
 
 @router.get("/last")
 async def last_run() -> Dict[str, Any]:
@@ -40,3 +57,12 @@ async def last_run() -> Dict[str, Any]:
         reason = None if _LAST is None else _LAST["result"].get("reason")
         return {"available": False, "reason": reason}
     return {"available": True, **_LAST}
+
+
+@router.get("/triage")
+async def triage() -> Dict[str, Any]:
+    """The last triage priority figures, exactly what the Explore page shows."""
+    if _TRIAGE is None or not _TRIAGE["result"].get("available"):
+        reason = None if _TRIAGE is None else _TRIAGE["result"].get("reason")
+        return {"available": False, "reason": reason}
+    return {"available": True, **_TRIAGE}

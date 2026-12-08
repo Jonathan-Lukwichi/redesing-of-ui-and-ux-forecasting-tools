@@ -61,7 +61,7 @@ def test_stage_receipts_tool_results_and_pages_never_say_simulated(client, finis
         assert not _has_word([st["receipt"], st["warnings"]]), st
 
     # Every payload a page or the assistant reads from this run.
-    for path in ("/api/staff/overview", "/api/supply/overview", "/api/forecast/last", "/api/flow/last",
+    for path in ("/api/staff/overview", "/api/supply/overview", "/api/forecast/last", "/api/flow/last", "/api/flow/triage",
                  "/api/optimization/last", "/api/supply/compare-last",
                  "/api/staff/strategy-compare-last", "/api/explore/findings",
                  "/api/optimization/forecast-options", "/api/pipeline/status"):

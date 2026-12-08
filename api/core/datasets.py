@@ -308,6 +308,9 @@ STAFFING_DAILY = _ops(
      "total_unfilled_shifts", "bcea_violations_today"), 396)
 
 
+TRIAGE_COLUMNS = ("p1_normal_hours", "p2_normal_hours", "p3_normal_hours",
+                  "p1_after_hours", "p2_after_hours", "p3_after_hours")
+
 # Daily patient-flow counts (transform/flow.py): optional. Built from uploaded
 # registers, or fetched for the sample run when the data repository has it.
 # Not a core category, so the Data Hub counter and the gates ignore it.
@@ -322,6 +325,9 @@ DAILY_FLOW = DatasetSchema(
     required_columns=("date", "patient_rows", "carry_over_patients", "admitted_to_ward_all"),
     expected_columns=("date", "patient_rows", "carry_over_patients", "admitted_to_ward_all",
                       "admitted_to_ward_new", "outcomes_recorded"),
+    # Triage priority counts from each day's TOTALS row. Optional, so a flow
+    # file made before they were added still validates.
+    optional_columns=TRIAGE_COLUMNS,
     expected_rows_hint=2441,
     source_filename_hint="pure_daily_flow.csv",
 )

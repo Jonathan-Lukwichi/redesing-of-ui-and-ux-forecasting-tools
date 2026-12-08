@@ -115,3 +115,54 @@ def test_recording_gaps_are_flagged():
     night = res["series"][0]
     assert night["recording_gaps"] is True and night["zero_share"] >= 0.5
     assert res["series"][1]["recording_gaps"] is False
+
+
+# --- triage priority figures (Explore) ----------------------------------------
+from core import triage_stats  # noqa: E402
+from core.datasets import DAILY_FLOW, TRIAGE_COLUMNS  # noqa: E402
+from routers.datasets import _validate  # noqa: E402
+
+
+def _with_triage(days=800, seed=1):
+    rng = np.random.default_rng(seed)
+    df = _synthetic(days, seed)
+    idx = pd.to_datetime(df["date"])
+    mon = (idx.dt.dayofweek == 0).to_numpy()
+    df["p1_normal_hours"] = rng.poisson(2, days).astype(float)
+    df["p1_after_hours"] = rng.poisson(2, days).astype(float)
+    df["p2_normal_hours"] = rng.poisson(np.where(mon, 36, 28)).astype(float)
+    df["p2_after_hours"] = rng.poisson(np.where(mon, 36, 28)).astype(float)
+    df["p3_normal_hours"] = rng.poisson(1, days).astype(float)
+    df["p3_after_hours"] = rng.poisson(1, days).astype(float)
+    df["patient_rows"] = df[list(TRIAGE_COLUMNS)].sum(axis=1) + df["carry_over_patients"]
+    return df
+
+
+def test_triage_columns_are_optional_in_the_flow_schema():
+    base = list(DAILY_FLOW.expected_columns)
+    assert _validate(pd.DataFrame(columns=base), DAILY_FLOW)["schema_valid"]
+    assert _validate(pd.DataFrame(columns=base + list(TRIAGE_COLUMNS)), DAILY_FLOW)["schema_valid"]
+
+
+def test_triage_figures():
+    res = triage_stats.compute(_with_triage())
+    assert res["available"] is True
+    y = res["latest_year"]
+    assert abs(y["p1_share"] + y["p2_share"] + y["p3_share"] - 100) < 0.5
+    assert 85 < y["p2_share"] < 95 and 45 < y["after_hours_share"] < 55
+    w = res["weekday"]
+    assert w["days"][0] == "Mon" and w["p2"][0] == max(w["p2"])
+    assert res["check"]["days_triage_above_arrivals_pct"] == 0
+
+
+def test_no_triage_columns():
+    assert triage_stats.compute(_synthetic()) == {"available": False, "reason": "no_triage_data"}
+    assert triage_stats.compute(None)["available"] is False
+
+
+def test_assemble_carries_triage_into_daily_flow():
+    tables = transform_month(build_register(2025, 3), "Casualty_Daily_Register_2025_03.xlsx")
+    from core.transform.assemble import assemble
+    out = assemble([tables])["daily_flow"]
+    present = [c for c in TRIAGE_COLUMNS if c in out.columns]
+    assert present == [c for c in TRIAGE_COLUMNS if c in tables.daily.columns]

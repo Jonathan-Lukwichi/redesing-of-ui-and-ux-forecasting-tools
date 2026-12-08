@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import PageHero from '../components/PageHero';
-import KPI from '../components/KPI';
-import Card, { CardGrid } from '../components/ui/Card';
-import { LineChart } from '../components/Charts';
+import KPI from './KPI';
+import Card, { CardGrid } from './ui/Card';
+import { LineChart } from './Charts';
 import { api } from '../api/client';
 
-/* Beds and overnight: the Forecast step's patient-flow forecast, read from
- * /api/flow/last (the materialized result; nothing computes on page load). */
+/* Patient flow section of the Explore page: overnight stays and ward
+ * admissions, read from /api/flow/last (materialised by the pipeline's Forecast
+ * step; nothing computes on page load). Renders nothing until a run has flow
+ * counts, so Explore stays unchanged for data without them. */
 
 const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -55,7 +56,7 @@ function FlowChart({ series, title, note }) {
   );
 }
 
-export default function BedsOvernight() {
+export default function PatientFlowSection() {
   const [state, setState] = useState({ phase: 'loading' });
 
   useEffect(() => {
@@ -71,38 +72,25 @@ export default function BedsOvernight() {
   }, []);
 
   const hero = (
-    <PageHero
-      kicker="Operations"
-      title="Beds and overnight"
-      sub="Patients expected to stay overnight in the unit, and patients expected to need a ward bed, over the next 7 days."
-    />
+    <div>
+      <h2 style={{ fontSize: 18, fontWeight: 700, margin: 0, color: 'var(--text-1)' }}>Patient flow: overnight stays and ward admissions</h2>
+      <p style={{ fontSize: 13, color: 'var(--text-3)', margin: '4px 0 0' }}>
+        Patients staying overnight in the unit and patients sent to a ward, the last 8 weeks and the next 7 days.
+      </p>
+    </div>
   );
+  const wrap = { display: 'flex', flexDirection: 'column', gap: 16, marginTop: 28 };
 
-  if (state.phase === 'loading') {
-    return (
-      <div className="content" aria-busy="true">
-        {hero}
-        <div className="grid-kpi">
-          {[0, 1, 2, 3].map((i) => <KPI key={i} loading label="Loading" />)}
-        </div>
-      </div>
-    );
-  }
+  if (state.phase === 'loading' || state.phase === 'empty') return null;
 
-  if (state.phase !== 'live') {
-    const text = state.phase === 'error'
-      ? `The forecast could not be loaded: ${state.message}`
-      : state.reason === 'no_flow_data'
-        ? 'This run has no patient-flow counts. Upload the monthly registers on the Data Hub and run the pipeline: the overnight and ward-admission counts are read from them.'
-        : 'Too few recorded days to forecast overnight patients or ward admissions from this data.';
+  if (state.phase === 'error') {
     return (
-      <div className="content">
+      <section style={wrap} aria-label="Patient flow">
         {hero}
         <Card dashed>
-          <Card.Header><Card.Title>No overnight forecast in this run</Card.Title></Card.Header>
-          <Card.Description>{text}</Card.Description>
+          <Card.Description>The patient-flow figures could not be loaded: {state.message}</Card.Description>
         </Card>
-      </div>
+      </section>
     );
   }
 
@@ -138,7 +126,7 @@ export default function BedsOvernight() {
   }));
 
   return (
-    <div className="content">
+    <section style={wrap} aria-label="Patient flow">
       {hero}
 
       {nightGaps && (
@@ -230,6 +218,6 @@ export default function BedsOvernight() {
           The range, not the single number, is what keeps a busy day from becoming a shortfall.
         </Card.Description>
       </Card>
-    </div>
+    </section>
   );
 }

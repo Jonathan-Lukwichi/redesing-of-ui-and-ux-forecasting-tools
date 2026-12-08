@@ -55,7 +55,8 @@ def assemble(months: list[MonthTables]) -> dict[str, pd.DataFrame]:
     }
     flows = [m.flow for m in months if getattr(m, "flow", None) is not None]
     if flows:
-        tables["daily_flow"] = _pure_flow(pd.concat(flows, ignore_index=True))
+        tables["daily_flow"] = _with_triage(
+            _pure_flow(pd.concat(flows, ignore_index=True)), daily)
     return {k: _schema_order(df, _SCHEMAS[k]) for k, df in tables.items()}
 
 
@@ -131,6 +132,21 @@ def _pure_flow(df: pd.DataFrame) -> pd.DataFrame:
     for col in datasets.DAILY_FLOW.expected_columns[1:]:
         pure[col] = pd.to_numeric(pure[col], errors="coerce").astype("float32")
     return pure.sort_values("date").drop_duplicates("date").reset_index(drop=True)
+
+
+def _with_triage(flow: pd.DataFrame, daily: pd.DataFrame) -> pd.DataFrame:
+    """Add the triage priority counts (P1-P3, normal and after hours) read from
+    the per-day TOTALS rows. A month whose register lacks them stays NaN."""
+    cols = [c for c in datasets.TRIAGE_COLUMNS if c in daily.columns]
+    if not cols:
+        return flow
+    tri = daily[["date", *cols]].copy()
+    tri["date"] = pd.to_datetime(tri["date"]).dt.strftime("%Y-%m-%d")
+    tri = tri.groupby("date", as_index=False)[cols].sum(min_count=1)
+    out = flow.merge(tri, on="date", how="left")
+    for c in cols:
+        out[c] = pd.to_numeric(out[c], errors="coerce").astype("float32")
+    return out
 
 
 def _pure_hourly(df: pd.DataFrame) -> pd.DataFrame:

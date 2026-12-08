@@ -8,6 +8,8 @@
 // Every fallback site is marked with a TODO referencing the target endpoint.
 // =============================================================================
 import { useEffect, useId, useRef, useState } from 'react';
+import PatientFlowSection from '../components/PatientFlowSection';
+import TriageSection from '../components/TriageSection';
 import { api } from '../api/client';
 import AiPanel from '../components/AiPanel';
 import { C } from '../styles/palette';
@@ -1427,6 +1429,9 @@ function Dashboard({ onRerun }) {
         <CriticalCard data={critData} labels={critLabels} />
         <SpecVolumeCard rows={specVolumeRows} />
       </div>
+
+      <TriageSection />
+      <PatientFlowSection />
 
       <div style={{ marginTop: 24, fontSize: 11, color: 'var(--text-4)', textAlign: 'right' }}>
         {stlDates && <span>{stlDates.length.toLocaleString()} daily points in the record</span>}
