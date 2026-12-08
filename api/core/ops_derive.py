@@ -136,21 +136,17 @@ def _staff_members(staff: pd.DataFrame) -> pd.DataFrame:
 
 
 def display_name(row) -> str:
-    """One row's display name (a dict or a DataFrame row), falling back to the id."""
-    name = row.get("name")
-    if isinstance(name, str) and name.strip():
-        return name.strip()
+    """How one nurse is shown (a dict or a DataFrame row): the staff_id only.
+
+    Nurses are never shown by name (Jonathan, 2026-12-08). A staff list may
+    still carry a `name` column, so existing files keep validating, but the
+    name is never read out, on any page or by the assistant."""
     return str(row["staff_id"])
 
 
 def display_names(staff: pd.DataFrame) -> pd.Series:
-    """Each post's display name: its `name` when the file gives one, otherwise
-    its staff_id. Display only; everything keys on staff_id."""
-    ids = staff["staff_id"].astype(str)
-    if "name" not in staff.columns:
-        return ids
-    names = staff["name"].astype("string").str.strip()
-    return names.where(names.notna() & (names != ""), ids).astype(str)
+    """Each post's display label: its staff_id. Any `name` column is ignored."""
+    return staff["staff_id"].astype(str)
 
 
 def derive(items: pd.DataFrame, movements: pd.DataFrame, staff: pd.DataFrame,

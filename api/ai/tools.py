@@ -344,11 +344,13 @@ def execute(name: str, inp: dict[str, Any], user=None) -> dict[str, Any]:
                          f"hours are TOTALS over all {days} days, not per week."),
                 "kpis": {key: k.get(key) for key in (
                     "lawful_coverage_pct", "coverage_pct", "staffing_shortfall",
-                    "nurses_needed_legal", "n_active_staff", "n_posts")},
+                    "nurses_needed_legal", "nurses_needed_fte", "n_active_staff", "n_posts")},
                 "definitions": {
                     "coverage_pct": "share of required shifts actually filled — reached only by nurses working beyond the legal limit",
                     "lawful_coverage_pct": "share of required shifts the nurses COULD fill if each worked only the legal 45 hours a week; the gap to coverage_pct is the overwork",
-                    "staffing_shortfall": "extra nurses needed to cover demand within the legal 45-hour week",
+                    "staffing_shortfall": "extra nurses needed to cover demand within the legal 45-hour week (whole nurses: nurses_needed_legal minus n_active_staff)",
+                    "nurses_needed_legal": "whole nurses needed at lawful hours: the workload in full-time equivalents rounded UP",
+                    "nurses_needed_fte": "the workload in full-time equivalents (can be fractional); quote nurses_needed_legal as the headcount",
                 },
                 "shifts": shifts,
             }
@@ -406,8 +408,8 @@ def execute(name: str, inp: dict[str, Any], user=None) -> dict[str, Any]:
                 "staff": {k: sk.get(k) for k in (
                     "lawful_coverage_pct", "staffing_shortfall", "nurses_needed_lawful",
                     "nurses_available", "locum_hours", "unfilled_slots")},
-                # Nurses by name (display only), so an answer never reads out a code.
-                "roster": [{"nurse": r.get("name") or r.get("staff_id"), "role": r.get("category"),
+                # Nurses by staff_id only: names are never read out.
+                "roster": [{"nurse": r.get("staff_id"), "role": r.get("category"),
                             "shifts": r.get("shifts_assigned")}
                            for r in (staff.get("roster") or []) if r.get("n_shifts")],
                 "staff_by_shift": [{"shift": s["shift"], "required": s["required"],

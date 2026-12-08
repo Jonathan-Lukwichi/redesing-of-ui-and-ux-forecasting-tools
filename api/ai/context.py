@@ -75,7 +75,7 @@ def build_staff_context(d: dict[str, Any]) -> str:
              "Nurse staffing (Casualty unit; NURSES ONLY — no doctors in this dataset), from the latest pipeline run.",
              f"Lawful-hours coverage: {k.get('lawful_coverage_pct')}%  (coverage the {k.get('n_active_staff')} nurses could deliver working only the legal 45h/week)",
              f"Actual coverage today: {k.get('coverage_pct')}%  — but ONLY reached by working {k.get('mean_weekly_hours')}h/week ({k.get('overwork_pct')}% of the legal 45h limit)",
-             f"Staffing shortfall: {k.get('staffing_shortfall')} nurses (demand needs ~{k.get('nurses_needed_legal')} at lawful hours; only {k.get('n_active_staff')} of {k.get('n_posts')} posts filled)",
+             f"Staffing shortfall: {k.get('staffing_shortfall')} nurses (demand needs {k.get('nurses_needed_legal')} nurses at lawful hours, a workload of {k.get('nurses_needed_fte')} full-time equivalents rounded up to whole nurses; only {k.get('n_active_staff')} of {k.get('n_posts')} posts filled)",
              f"BCEA 45h breaches per nurse/year: {k.get('bcea_per_nurse')} (logged, not enforced — the SA norm)",
              f"Annual payroll: R{round(k.get('annual_payroll_zar') or 0):,}",
              "95% range: " + _kpi(ci, "coverage_pct", "%") + "; " + _kpi(ci, "bcea_violations_per_staff")]

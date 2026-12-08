@@ -279,7 +279,7 @@ INVENTORY_MOVEMENTS = _ops(
 
 STAFF_LIST = _ops(
     "staff_list", "Staff list",
-    "Nurse posts with name, category, skill, salary, hours worked and payroll summary.",
+    "Nurse posts with staff id, category, skill, salary, hours worked and payroll summary.",
     "scheduling", "daily", ("staff_id",),
     ("staff_id", "category", "skill_level", "annual_salary_zar",
      "standard_shift_length_hours", "max_weekly_hours", "is_vacant",
@@ -287,7 +287,8 @@ STAFF_LIST = _ops(
      "total_payroll_cost_zar", "average_weekly_hours",
      "bcea_45hour_violations_count", "max_weekly_hours_observed",
      "total_days_sick", "data_origin"), 30,
-    # A display name per filled post. Optional: without it the app shows the id.
+    # Accepted so older files still validate, but never shown: the app shows
+    # nurses by staff_id only (Jonathan, 2026-12-08).
     optional=("name",))
 
 SHIFT_LOG = _ops(

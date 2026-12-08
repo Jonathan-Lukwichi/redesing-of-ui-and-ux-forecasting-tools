@@ -91,7 +91,7 @@ export default function StaffPlanner() {
         <KPI label="Coverage (lawful hours)" value={k ? Math.round(k.lawful_coverage_pct) : '—'} unit="%"
           foot="if nurses worked the legal 45h/week" />
         <KPI label="Staffing shortfall" value={k ? k.staffing_shortfall : '—'} unit="nurses"
-          foot={k ? `need ~${k.nurses_needed_legal}, have ${k.n_active_staff}` : ''} />
+          foot={k ? `need ${k.nurses_needed_legal}${k.nurses_needed_fte != null ? ` (${k.nurses_needed_fte} full-time equivalents)` : ''}, have ${k.n_active_staff}` : ''} />
         <KPI label="Overwork" value={k ? k.mean_weekly_hours : '—'} unit="h/wk"
           foot={k ? `${k.overwork_pct}% of the legal 45h max` : ''} />
         <KPI label="BCEA breaches / nurse" value={k ? k.bcea_per_nurse : '—'}
@@ -197,7 +197,7 @@ export default function StaffPlanner() {
             {!data && <tr><td colSpan={10} style={{ color: C.muted, padding: 20 }}>Loading staff…</td></tr>}
             {staffRows.map((s) => (
               <tr key={s.staff_id}>
-                <td style={{ fontWeight: 500, color: C.ink }}><NurseName name={s.name} id={s.staff_id} /></td>
+                <td style={{ fontWeight: 500, color: C.ink }}><NurseName id={s.staff_id} /></td>
                 <td><span className="tag">{CAT_SHORT[s.category] || s.category}</span></td>
                 <td className="num">{s.skill_level}</td>
                 <td className="num">{s.days_worked}</td>

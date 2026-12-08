@@ -691,15 +691,15 @@ const FORBIDDEN = /simulat|seed \d|representative run|demonstration data/i;
 const LADDER = 'Illustrative rates and error, from the thesis.';
 const CI = (mean, lo, hi) => ({ mean, lo, hi });
 const STAFF_OVERVIEW = {
-  kpis: { lawful_coverage_pct: 75, coverage_pct: 97, staffing_shortfall: 7, nurses_needed_legal: 30.5,
+  kpis: { lawful_coverage_pct: 75, coverage_pct: 97, staffing_shortfall: 8, nurses_needed_legal: 31, nurses_needed_fte: 30.5,
     n_active_staff: 23, n_posts: 30, mean_weekly_hours: 57.9, overwork_pct: 129, bcea_per_nurse: 257 },
   ci: { coverage_pct: CI(96.9, 96.7, 97), annual_payroll_zar: CI(12880000, 12800000, 12950000),
     bcea_violations_per_staff: CI(242, 238, 246) },
   daily: [], shifts: [], days_covered: 396,
   staff: [
-    { staff_id: 'PN001', name: 'Thandiwe Dlamini', category: 'Professional Nurse', skill_level: 2, days_worked: 372, days_sick: 48,
+    { staff_id: 'PN001', name: 'Should Not Show', category: 'Professional Nurse', skill_level: 2, days_worked: 372, days_sick: 48,
       regular_hours: 3636, overtime_hours: 0, avg_weekly_hours: 64.3, max_weekly_hours: 84, bcea_violations: 294, payroll_cost_zar: 764532 },
-    { staff_id: 'PN002', name: 'Annelie van der Merwe', category: 'Professional Nurse', skill_level: 2, days_worked: 368, days_sick: 35,
+    { staff_id: 'PN002', category: 'Professional Nurse', skill_level: 2, days_worked: 368, days_sick: 35,
       regular_hours: 3780, overtime_hours: 0, avg_weekly_hours: 66.8, max_weekly_hours: 84, bcea_violations: 302, payroll_cost_zar: 829238 },
   ],
 };
@@ -749,22 +749,18 @@ test.describe('data origin', () => {
     });
   }
 
-  // Nurses show by name, not by code: the short form where space is tight,
-  // the full name on wider screens, and both name and id in the tooltip.
-  for (const [width, shown, hidden] of [[390, 'T. Dlamini', 'Thandiwe Dlamini'],
-    [1440, 'Thandiwe Dlamini', 'T. Dlamini']]) {
-    test(`staff @ ${width}px — nurses show by name, not by code`, async ({ page }) => {
+  // Nurses show by staff id only (2026-12-08): a name, even if one reached the
+  // page, is never shown. The shortfall card counts whole nurses and adds up.
+  for (const width of [390, 1440]) {
+    test(`staff @ ${width}px — nurses show by id, never by name; whole-nurse shortfall`, async ({ page }) => {
       await mockOrigin(page, dhStatus({ done: 8 }));
       await page.route('**/api/staff/overview', (r) => r.fulfill({ json: STAFF_OVERVIEW }));
       await page.setViewportSize({ width, height: HEIGHT[width] });
       await page.goto('/#staff');
-      const cell = page.locator('.tbl td .nurse-name').first();
-      await expect(cell).toHaveAttribute('title', 'Thandiwe Dlamini (PN001)');
-      await expect(cell.getByText(shown, { exact: true })).toBeVisible();
-      await expect(cell.getByText(hidden, { exact: true })).toBeHidden();
-      await expect(page.locator('.nurse-name').nth(1)).toContainText(width === 390 ? 'A. van der Merwe' : 'Annelie van der Merwe');
-      const codes = await page.locator('.tbl tbody td:first-child').allInnerTexts();
-      expect(codes.some((t) => /^(PN|EN|EA)\d{3}$/.test(t.trim())), `bare codes: ${codes.join(', ')}`).toBe(false);
+      const ids = await page.locator('.tbl td .nurse-name').allInnerTexts();
+      expect(ids.map((t) => t.trim())).toEqual(['PN001', 'PN002']);
+      expect(await page.evaluate(() => document.body.innerText)).not.toContain('Should Not Show');
+      await expect(page.getByText('need 31 (30.5 full-time equivalents), have 23')).toBeVisible();
     });
   }
 

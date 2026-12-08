@@ -36,6 +36,24 @@ async def _kpis(name: str) -> dict[str, dict]:
             for _, r in df.iterrows()}
 
 
+def lawful_staffing(req_hours: float, weeks: float, n_active: int,
+                    legal_weekly: float = 45.0) -> dict[str, Any]:
+    """How many nurses the demand needs if nobody works past the legal week.
+
+    The workload is in full-time equivalents (FTE) and can be fractional, but
+    nurses are whole people, so the number needed rounds UP (30.46 FTE -> 31
+    nurses) and the shortfall is that whole number minus the nurses on staff.
+    The Optimization page rounds up the same way."""
+    if not weeks:
+        return {"nurses_needed_fte": float(n_active), "nurses_needed_legal": n_active,
+                "staffing_shortfall": 0}
+    fte = req_hours / (legal_weekly * weeks)
+    # Round off float noise first, so exactly 23 FTE reads 23 nurses, not 24.
+    needed = int(math.ceil(round(fte, 6)))
+    return {"nurses_needed_fte": round(fte, 1), "nurses_needed_legal": needed,
+            "staffing_shortfall": max(0, needed - n_active)}
+
+
 @router.get("/overview")
 async def overview(_ready=security.ReadyFor("staff")) -> dict[str, Any]:
     try:
@@ -116,13 +134,14 @@ async def overview(_ready=security.ReadyFor("staff")) -> dict[str, Any]:
     weeks = daily["date"].nunique() / 7.0
     req_hours = req * SHIFT_H
     legal_capacity_h = n_active * LEGAL_WEEKLY * weeks
-    nurses_needed_legal = (req_hours / (LEGAL_WEEKLY * weeks)) if weeks else n_active
+    need = lawful_staffing(req_hours, weeks, n_active, LEGAL_WEEKLY)
 
     headline = {
         "coverage_pct":          round((staffed / req * 100) if req else 100.0, 1),   # actual (overwork-propped)
         "lawful_coverage_pct":   round((legal_capacity_h / req_hours * 100) if req_hours else 100.0, 1),
-        "nurses_needed_legal":   round(nurses_needed_legal, 1),
-        "staffing_shortfall":    max(0, int(round(nurses_needed_legal - n_active))),
+        "nurses_needed_legal":   need["nurses_needed_legal"],    # whole nurses, rounded up
+        "nurses_needed_fte":     need["nurses_needed_fte"],      # the workload itself, 1 dp
+        "staffing_shortfall":    need["staffing_shortfall"],
         "overwork_pct":          int(round(mean_wk / LEGAL_WEEKLY * 100)),
         "annual_payroll_zar":    round(float(members["total_payroll_cost_zar"].sum()), 0),
         "mean_weekly_hours":     round(mean_wk, 1),
