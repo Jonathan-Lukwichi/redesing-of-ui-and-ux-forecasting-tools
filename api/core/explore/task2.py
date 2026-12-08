@@ -2,7 +2,8 @@
 Task 2 — Specialty composition (works on G3).
 
 - specialty_mix:        proportion of each specialty over time, thinned + smoothed
-                        for plotting (stacked-area shape)
+                        for plotting (stacked-area shape); `totals` are raw daily
+                        sums and `n_days` the number of days they cover
 - specialty_correlation: 7×7 Pearson correlation matrix on specialty columns
 """
 from __future__ import annotations
@@ -37,11 +38,16 @@ def specialty_mix(df: pd.DataFrame, smoothing_window: int = 30,
     order = dates.argsort()
     dates = dates.iloc[order].reset_index(drop=True)
 
-    counts = pd.DataFrame({
+    raw = pd.DataFrame({
         label: pd.to_numeric(df[col], errors="coerce").iloc[order].reset_index(drop=True)
         for col, label in present
     }).fillna(0)
-    counts = counts.rolling(window=smoothing_window, min_periods=1).mean()
+    # Totals and the day count come from the RAW daily counts; only the plotted
+    # series is smoothed and thinned. Per-day averages = totals / n_days.
+    valid_day = dates.notna()
+    n_days = int(dates[valid_day].dt.normalize().nunique())
+    totals = {label: int(round(float(raw.loc[valid_day, label].sum()))) for _, label in present}
+    counts = raw.rolling(window=smoothing_window, min_periods=1).mean()
 
     # Thin the time axis if too long.
     n = len(dates)
@@ -58,9 +64,8 @@ def specialty_mix(df: pd.DataFrame, smoothing_window: int = 30,
             for label in [lab for _, lab in present]
         },
         "smoothing_window": smoothing_window,
-        "totals": {
-            label: int(round(float(counts[label].sum()))) for _, label in present
-        },
+        "n_days": n_days,
+        "totals": totals,
     }
 
 

@@ -3,9 +3,9 @@
 // Source of truth: docs/explore-reference.html (the approved design).
 //
 // Build approach: chart primitives are plain inline SVG (no chart libs).
-// Each chart consumes either real data from api.explore.* or a named *_FALLBACK
-// constant when the corresponding endpoint isn't available / no group merged.
-// Every fallback site is marked with a TODO referencing the target endpoint.
+// Every chart reads real data from api.explore.*; when a response is missing
+// (still loading, or the analysis is not available for this data) the card
+// shows an honest empty state instead of placeholder numbers.
 // =============================================================================
 import { useEffect, useId, useRef, useState } from 'react';
 import PatientFlowSection from '../components/PatientFlowSection';
@@ -17,56 +17,7 @@ import { C } from '../styles/palette';
 // -- Design tokens (mirror the reference's :root vars) -----------------------
 const fmt0 = (v) => Math.round(v).toLocaleString();
 
-// ----------------------------------------------------------------------------
-// MOCK FALLBACK CONSTANTS — verbatim from explore-reference.html.
-// These are used when the corresponding api.explore.* call fails or the
-// required group isn't merged yet. Replace via wiring below as endpoint shapes
-// are nailed down.
-// ----------------------------------------------------------------------------
-const DAILY_FALLBACK   = [54,49,58,61,52,46,44,57,63,59,55,62,68,60,53,58,66,71,64,57,61,69,72,66,59,63,70,74,68,62];
-const DAILY_X_FALLBACK = ['1','','5','','10','','15','','20','','25','','30'];
-const WEEKLY_FALLBACK  = [395,410,388,402,420,408,431,415,440,452,438,460,448,470];
-const WEEKLY_X_FALLBACK= ['W1','','W3','','W5','','W7','','W9','','W11','','W13',''];
-const MONTHLY_FALLBACK = [1680,1820,2050,2010,2180,2240,2260,2210,2120,2150,2080,1560];
-const YEARLY_FALLBACK  = [16800,18200,20500,22100,23800,25400];
-const YEARLY_X_FALLBACK= ['2020','2021','2022','2023','2024','2025'];
-
-const MIX_FALLBACK     = [
-  { label:'Medicine',    value:101000, color:C.navy   },
-  { label:'Orthopaedics', value:23500,  color:C.teal   },
-  { label:'Surgery',     value:4100,   color:C.amber  },
-  { label:'Paediatrics', value:4100,   color:C.purple },
-  { label:'Gynaecology', value:3900,   color:C.red    },
-];
-const SHIFTS_FALLBACK  = [
-  { label:'Day',     value:41, color:C.teal },
-  { label:'Evening', value:41, color:C.navy },
-  { label:'Night',   value:18, color:'var(--sidebar-bg)' },
-];
-const DOW_FALLBACK     = [62,61,55,57,58,52,48];
-const HOUR_WD_FALLBACK = [0.8,0.6,0.5,0.4,0.5,0.9,1.6,2.4,3.1,3.6,4.1,4.3,4.2,4.0,3.6,3.2,2.9,2.6,2.3,2.0,1.7,1.4,1.1,0.9];
-const HOUR_WE_FALLBACK = [1.0,0.8,0.7,0.5,0.5,0.7,1.0,1.4,1.9,2.4,2.9,3.2,3.3,3.2,3.0,2.8,2.6,2.4,2.2,2.0,1.8,1.6,1.4,1.2];
-const MONTH_FALLBACK   = [84,98,104,103,106,108,109,107,104,103,101,73];
-const MONTH_L          = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-const CAL_FALLBACK     = [
-  { category:'Public holiday', v:-22 }, { category:'Festive season', v:-19 },
-  { category:'Long weekend',   v:-16 }, { category:'Weekend',        v:-11 },
-  { category:'Month-end',      v: 4 },
-];
-const CRITICAL_FALLBACK   = [14,10,8,6,4];
-const CRITICAL_L_FALLBACK = ['Trauma','Gunshot','Stab','Domestic','Sexual'];
-const HEAT_FALLBACK = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((_, r) =>
-  Array.from({ length: 24 }, (_, h) => {
-    const base = (h >= 9 && h <= 16) ? 3.5 : h < 6 ? 0.5 : 1.8;
-    return +(base * (r < 5 ? 1 : 0.8) * (0.85 + 0.3 * Math.sin(h / 3))).toFixed(1);
-  })
-);
-const TEMP_X5_FALLBACK   = ['<10°','10–18°','18–24°','24–30°','>30°'];
-const TEMP_SPEC_FALLBACK = [
-  { name:'Trauma & assault', color:C.red,  data:[-8,-3,0, 7,14] },
-  { name:'Medicine',         color:C.navy, data:[-6,-2,0, 5, 9] },
-  { name:'Orthopaedics',     color:C.teal, data:[-3,-1,0, 3, 5] },
-];
+const MONTH_L = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 // ----------------------------------------------------------------------------
 // Chart primitives — copied verbatim from the reference (plain SVG).
@@ -477,11 +428,71 @@ function Card({ title, sub, children, style }) {
   );
 }
 
+// Honest empty state for a chart slot: "Loading…" while the first response is
+// pending (undefined), otherwise a plain "not available" note (null / missing).
+function EmptyChart({ loading, height = 180, text }) {
+  return (
+    <div style={{
+      minHeight: height, display: 'flex', alignItems: 'center', justifyContent: 'center',
+      textAlign: 'center', fontSize: 12, color: 'var(--text-4)', padding: '0 12px',
+      background: '#f8fafc', borderRadius: 8,
+    }}>
+      {loading ? 'Loading…' : (text || 'Not available for this data yet.')}
+    </div>
+  );
+}
+
+// Percentage bars around a zero line (handles negative values). Y ticks are
+// whole-number percentages with a sign and a % suffix.
+function PctBars({ data, labels, height = 240 }) {
+  const W = 760, H = height, pad = { l: 52, r: 12, t: 22, b: 30 };
+  const lo0 = Math.min(0, ...data), hi0 = Math.max(0, ...data);
+  const range = Math.max(hi0 - lo0, 1);
+  const step = [1, 2, 5, 10, 20, 25, 50, 100].find((s) => range / s <= 6) || 100;
+  const lo = Math.floor(lo0 / step) * step;
+  const hi = Math.max(Math.ceil(hi0 / step) * step, lo + step);
+  const ticks = [];
+  for (let t = lo; t <= hi + 1e-9; t += step) ticks.push(t);
+  const Y = (v) => pad.t + (1 - (v - lo) / (hi - lo)) * (H - pad.t - pad.b);
+  const bw = (W - pad.l - pad.r) / data.length;
+  const pctLabel = (t) => `${t > 0 ? '+' : ''}${t}%`;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block' }}>
+      {ticks.map((t) => (
+        <g key={t}>
+          <line x1={pad.l} x2={W - pad.r} y1={Y(t)} y2={Y(t)}
+                stroke={t === 0 ? '#94a3b8' : '#eef1f6'} strokeWidth="1" />
+          <text x={pad.l - 8} y={Y(t) + 3} fontSize="10" fill="var(--text-4)"
+                textAnchor="end" fontFamily="JetBrains Mono">{pctLabel(t)}</text>
+        </g>
+      ))}
+      {data.map((v, i) => {
+        const x = pad.l + i * bw + bw * 0.2, w = bw * 0.6;
+        const y0 = Y(0), y1 = Y(v);
+        const pos = v >= 0;
+        return (
+          <g key={i}>
+            <rect x={x} y={Math.min(y0, y1)} width={w} height={Math.max(Math.abs(y1 - y0), 1)}
+                  rx="3" fill={pos ? C.amber : C.navy} />
+            <text x={x + w / 2} y={pos ? y1 - 5 : y1 + 13} fontSize="10.5" fontWeight="700"
+                  fill={pos ? C.amber : C.navy} textAnchor="middle">
+              {`${v > 0 ? '+' : ''}${v.toFixed(1)}%`}
+            </text>
+            <text x={x + w / 2} y={H - 9} fontSize="10.5" fill="var(--text-3)"
+                  textAnchor="middle">{labels[i]}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 // ----------------------------------------------------------------------------
-// useAnalysis: best-effort fetch. Returns null on failure (chart falls back).
+// useAnalysis: best-effort fetch. Returns undefined until the first response,
+// null on failure; the card then shows its empty state.
 // ----------------------------------------------------------------------------
 function useAnalysis(fetcher, deps = []) {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(undefined);
   useEffect(() => {
     let alive = true;
     fetcher()
@@ -496,30 +507,44 @@ function useAnalysis(fetcher, deps = []) {
 // ----------------------------------------------------------------------------
 // Sub-cards with internal toggle state
 // ----------------------------------------------------------------------------
-function CriticalCard({ data, labels }) {
+// `data` holds the backend's DAILY means per category (class_balance.mean).
+function CriticalCard({ data, labels, loading }) {
   const [per, setPer] = useState('week');
-  const mult = { day: 1 / 7, week: 1, month: 4.3 }[per];
-  const view = data.map((v) => per === 'day' ? +(v * mult).toFixed(1) : Math.round(v * mult));
+  const mult = { day: 1, week: 7, month: 30.4 }[per];
+  const view = data ? data.map((v) => v * mult) : null;
+  const fmtC = (v) => (v >= 100 ? Math.round(v).toLocaleString() : v.toFixed(1));
   return (
     <Card title="Critical-event load"
           sub={`Typical cases per ${per}, by type.`}>
-      <Toggle opts={['day', 'week', 'month']} val={per} onChange={setPer} color={C.red} />
-      <Bars data={view} labels={labels} color={C.red} height={190} fmt={(v) => v} />
+      {view && view.length ? (
+        <>
+          <Toggle opts={['day', 'week', 'month']} val={per} onChange={setPer} color={C.red} />
+          <Bars data={view} labels={labels} color={C.red} height={190} fmt={fmtC} />
+        </>
+      ) : <EmptyChart loading={loading} height={190} />}
     </Card>
   );
 }
 
 const PER_MULT = { day: 1, week: 7, month: 30.4, year: 365 };
 const PER_ABBR = { day: 'day', week: 'wk', month: 'mo', year: 'yr' };
-function SpecVolumeCard({ rows }) {
+// `rows[].v` is the average arrivals per DAY (department total / days in the series).
+function SpecVolumeCard({ rows, loading }) {
   const [per, setPer] = useState('day');
+  if (!rows || rows.length === 0) {
+    return (
+      <Card title="Patient volume by department" sub="Typical arrivals per day, by department.">
+        <EmptyChart loading={loading} height={190} />
+      </Card>
+    );
+  }
   const mult = PER_MULT[per];
   const max = Math.max(...rows.map((s) => s.v), 1);
   const fmtV = (v) => {
     const x = v * mult;
     return x >= 1000 ? (x / 1000).toFixed(1) + 'k' : x >= 100 ? Math.round(x).toLocaleString() : x.toFixed(1);
   };
-  const topName = rows[0]?.name || 'Medicine';
+  const topName = rows[0].name;
   return (
     <Card title={`Patient volume by department`}
           sub={`${topName} carries most of the load. Typical arrivals per ${per}.`}>
@@ -846,15 +871,18 @@ function aggregateByPeriod(dates, values, period) {
   return { data: keys.map((k) => Math.round(buckets.get(k))), labels };
 }
 
+// Hospital shift boundaries: Day 07:00-15:00, Evening 15:00-23:00, Night 23:00-07:00.
+// hourlyRows[h] holds arrivals in the hour starting at h:00.
 function shiftSplit(hourlyRows) {
   if (!Array.isArray(hourlyRows) || hourlyRows.length !== 24) return null;
   const sum = (lo, hi) => hourlyRows.slice(lo, hi + 1).reduce((s, r) => s + (r.mean || 0), 0);
-  const day = sum(8, 15), eve = sum(16, 22), night = sum(0, 7) + (hourlyRows[23]?.mean || 0);
-  const tot = day + eve + night || 1;
+  const day = sum(7, 14), eve = sum(15, 22), night = sum(0, 6) + (hourlyRows[23]?.mean || 0);
+  const tot = day + eve + night;
+  if (!(tot > 0)) return null;
   return [
-    { label: 'Day',     value: Math.round(day   / tot * 100), color: C.teal },
-    { label: 'Evening', value: Math.round(eve   / tot * 100), color: C.navy },
-    { label: 'Night',   value: Math.round(night / tot * 100), color: 'var(--sidebar-bg)' },
+    { label: 'Day (07–15)',     value: Math.round(day   / tot * 100), color: C.teal },
+    { label: 'Evening (15–23)', value: Math.round(eve   / tot * 100), color: C.navy },
+    { label: 'Night (23–07)',   value: Math.round(night / tot * 100), color: 'var(--sidebar-bg)' },
   ];
 }
 
@@ -877,26 +905,59 @@ const CAL_FEATURE_LABELS = {
   is_school_holiday:   'School holiday',
   is_near_holiday:     'Near holiday',
   is_december:         'December',
+  is_year_end:           '31 December',
+  is_year_start:         '1 January',
+  is_winter_holiday:     'Winter school holiday',
+  is_day_before_holiday: 'Day before a holiday',
 };
 function calRankedFromImpactMatrix(impactRows) {
   if (!Array.isArray(impactRows)) return null;
   const out = [];
   for (const r of impactRows) {
     if (r.kind !== 'binary' || !r.true || r.true.pct == null) continue;
-    out.push({ category: CAL_FEATURE_LABELS[r.feature] || r.feature, v: r.true.pct });
+    // Prefer the backend's plain-English label; never show a raw feature key.
+    const name = (typeof r.label === 'string' && r.label && r.label !== r.feature)
+      ? r.label : CAL_FEATURE_LABELS[r.feature];
+    if (!name) continue;
+    out.push({ category: name, v: r.true.pct });
   }
   return out.length ? out.sort((a, b) => Math.abs(b.v) - Math.abs(a.v)).slice(0, 5) : null;
 }
 
-function tempImpactFromImpactMatrix(impactRows) {
+// Temperature-quartile effect (overall daily arrivals vs the overall mean).
+// Range labels come from the backend's `temp_ranges` ("a–b°C" strings): on the
+// temp_mean_C row (one per Q level present on the row, in Q order), repeated
+// at the top level of the impact-matrix response. Without them the bars are
+// named "Coolest quarter" … "Hottest quarter".
+const TEMP_QUARTER_NAMES = ['Coolest quarter', 'Second quarter', 'Third quarter', 'Hottest quarter'];
+function tempImpactFromImpactMatrix(impactM) {
+  const impactRows = impactM?.rows;
   if (!Array.isArray(impactRows)) return null;
   const tempRow = impactRows.find((r) => r.feature === 'temp_mean_C' && r.kind === 'quartile');
   if (!tempRow) return null;
-  const data = ['Q1','Q2','Q3','Q4']
-    .map((q) => (tempRow[q] && tempRow[q].pct != null ? tempRow[q].pct : null))
-    .filter((v) => v != null);
-  if (data.length < 2) return null;
-  return data;
+  const QS = ['Q1', 'Q2', 'Q3', 'Q4'];
+  const presentQs = QS.filter((q) => tempRow[q] && typeof tempRow[q] === 'object');
+  const rangeSrc = Array.isArray(tempRow.temp_ranges) ? tempRow.temp_ranges
+                 : Array.isArray(impactM.temp_ranges) ? impactM.temp_ranges : null;
+  const rangesAligned = rangeSrc && rangeSrc.length === presentQs.length;
+  const rangeOf = (q, i) => {
+    const r = rangesAligned ? rangeSrc[presentQs.indexOf(q)] : null;
+    return typeof r === 'string' && r.trim() ? r : TEMP_QUARTER_NAMES[i];
+  };
+  const pts = QS.map((q, i) => ({ q, pct: tempRow[q]?.pct, label: rangeOf(q, i) }))
+    .filter((p) => typeof p.pct === 'number' && Number.isFinite(p.pct));
+  if (pts.length < 2) return null;
+  // Headline: hottest vs coolest quarter, both measured against the same
+  // overall mean, so the ratio (1+h)/(1+c) gives "X% more patients".
+  const q1 = pts.find((p) => p.q === 'Q1'), q4 = pts.find((p) => p.q === 'Q4');
+  let headline = null;
+  if (q1 && q4 && 1 + q1.pct / 100 > 0) {
+    const x = Math.round(((1 + q4.pct / 100) / (1 + q1.pct / 100) - 1) * 100);
+    headline = x === 0
+      ? 'Hottest quarter of days: about the same number of patients as the coolest'
+      : `Hottest quarter of days: ${Math.abs(x)}% ${x > 0 ? 'more' : 'fewer'} patients than the coolest`;
+  }
+  return { data: pts.map((p) => p.pct), labels: pts.map((p) => p.label), headline };
 }
 
 const ACCENT_TO_COLOR = { risk: C.red, watch: C.amber, stable: C.teal, trend: C.navy, neutral: C.purple };
@@ -913,9 +974,12 @@ const DOW_LABELS_FULL = {
 };
 const MONTHS_SHORT_2 = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
+// Zero-arrival days are recording gaps, not quiet days, so they are left out.
 function dailyAverageOf(stlObs) {
-  if (!Array.isArray(stlObs) || stlObs.length === 0) return null;
-  return Math.round(stlObs.reduce((a, b) => a + b, 0) / stlObs.length);
+  if (!Array.isArray(stlObs)) return null;
+  const days = stlObs.filter((v) => Number.isFinite(v) && v > 0);
+  if (days.length === 0) return null;
+  return Math.round(days.reduce((a, b) => a + b, 0) / days.length);
 }
 
 function dataWindowOf(stlDates) {
@@ -1054,9 +1118,8 @@ function buildManagerKpis({ stlDates, stlObs, hourly, calEffects, mix }) {
 }
 
 // ----------------------------------------------------------------------------
-// Dashboard — every chart wired to api.explore.* with mock-only fallback for
-// the two cards the backend does not yet support per-specialty
-// (Surgery-on-weekends, temperature-impact-by-specialty, calendar-impact matrix).
+// Dashboard — every chart wired to api.explore.*. A card whose response is
+// missing shows an empty state (or is hidden), never placeholder numbers.
 // ----------------------------------------------------------------------------
 function Dashboard({ onRerun }) {
   const [gran,  setGran ] = useState('Daily');
@@ -1081,18 +1144,12 @@ function Dashboard({ onRerun }) {
     };
   }, []);
 
-  const metrics      = useAnalysis(() => api.explore.metrics('forecast'),         [refreshKey]);
   const stl          = useAnalysis(() => api.explore.task1Stl('g1'),              [refreshKey]);
   const hourly       = useAnalysis(() => api.explore.layer2HourlyProfile('g2'),   [refreshKey]);
   const mix          = useAnalysis(() => api.explore.task2SpecialtyMix('g3'),     [refreshKey]);
   const calEffects   = useAnalysis(() => api.explore.task1CalendarEffects('g1'),  [refreshKey]);
   const classBalance = useAnalysis(() => api.explore.task3ClassBalance('g3'),     [refreshKey]);
   const impactM      = useAnalysis(() => api.explore.impactMatrix('g1'),          [refreshKey]);
-
-  // --- KPI strip (manager-language, derived from real backend responses) ---
-  // Defined after the data variables below so the helper sees stlDates/stlObs/
-  // hourly/calEffects/mix; we declare a placeholder here and assign at the end.
-  let kpiCards = null;
 
   // --- hero chart data ---
   // Daily view plots STL's smoothed `trend` so the user sees the long-run shape
@@ -1102,150 +1159,131 @@ function Dashboard({ onRerun }) {
   const stlObs   = Array.isArray(stl?.observed) ? stl.observed : null;
   const stlTrend = Array.isArray(stl?.trend)    ? stl.trend    : null;
 
-  const dailyData    = stlTrend || stlObs || DAILY_FALLBACK;
-  const dailyLabels  = stlDates ? buildXLabels(stlDates) : DAILY_X_FALLBACK;
-  const weekly       = stlDates ? aggregateByPeriod(stlDates, stlObs, 'week')  : null;
-  const monthly      = stlDates ? aggregateByPeriod(stlDates, stlObs, 'month') : null;
-  const yearly       = stlDates ? aggregateByPeriod(stlDates, stlObs, 'year')  : null;
-  const hourlyMeans  = Array.isArray(hourly?.rows) ? hourly.rows.map((r) => r.mean) : null;
+  const dailyData    = stlDates ? (stlTrend || stlObs) : null;
+  const dailyLabels  = stlDates ? buildXLabels(stlDates) : null;
+  const weekly       = stlDates && stlObs ? aggregateByPeriod(stlDates, stlObs, 'week')  : null;
+  const monthly      = stlDates && stlObs ? aggregateByPeriod(stlDates, stlObs, 'month') : null;
+  const yearly       = stlDates && stlObs ? aggregateByPeriod(stlDates, stlObs, 'year')  : null;
+  const hourlyMeans  = Array.isArray(hourly?.rows) && hourly.rows.length === 24 ? hourly.rows.map((r) => r.mean || 0) : null;
 
-  // --- specialty multi-line for hero "By specialty" view ---
+  // --- specialty multi-line for hero "By specialty" view (real data only) ---
   let bySpecSeries = null;
   let bySpecLegend = null;
-  let bySpecLabels = dailyLabels;
-  if (mix?.series && Array.isArray(mix.specialties)) {
-    const top = mix.specialties.slice(0, 3);
+  let bySpecLabels = null;
+  if (mix?.series && Array.isArray(mix.specialties) && Array.isArray(mix.dates)) {
     const colors = [C.navy, C.teal, C.red, C.amber, C.purple];
-    bySpecSeries = top
-      .map((s, i) => ({ data: Array.isArray(mix.series[s]) ? mix.series[s] : [], color: colors[i] }))
-      .filter((s) => s.data.length > 0);
-    if (bySpecSeries.length && Array.isArray(mix.dates)) {
+    const withData = mix.specialties
+      .filter((s) => Array.isArray(mix.series[s]) && mix.series[s].length > 0)
+      .slice(0, 3);
+    if (withData.length) {
+      bySpecSeries = withData.map((s, i) => ({ data: mix.series[s], color: colors[i] }));
+      bySpecLegend = withData.map((s, i) => ({ label: s, color: colors[i] }));
       bySpecLabels = buildXLabels(mix.dates);
     }
-    bySpecLegend = top.slice(0, bySpecSeries.length).map((s, i) => ({ label: s, color: colors[i] }));
   }
 
-  const HOUR_X = ['0h','4h','8h','12h','16h','20h','23h'];
+  const hourXLabels = Array.from({ length: 24 }, (_, h) => (h % 4 === 0 || h === 23 ? `${h}h` : ''));
+  const line = (data, color = C.teal) => [{ data, color }];
+  // Each view is null when its data is not available; the card then shows an empty state.
   const GRAN = {
-    Daily:   { series: [{ data: dailyData, color: C.teal }], x: dailyLabels, fill: true,
-               sub: stlTrend
-                 ? 'How daily demand has shifted across the full record.'
-                 : stlDates
-                   ? 'Daily patient arrivals across the full record.'
-                   : 'Waiting for your data to load.' },
-    Weekly:  { series: [{ data: weekly?.data  || WEEKLY_FALLBACK,  color: C.teal }],
-               x: weekly?.labels  || WEEKLY_X_FALLBACK, fill: true,
-               sub: 'Total patients arriving each week.' },
-    Monthly: { series: [{ data: monthly?.data || MONTHLY_FALLBACK, color: C.teal }],
-               x: monthly?.labels || MONTH_L, fill: true,
-               sub: 'Total patients arriving each month.' },
-    Yearly:  { series: [{ data: yearly?.data  || YEARLY_FALLBACK,  color: C.teal }],
-               x: yearly?.labels  || YEARLY_X_FALLBACK, fill: true,
-               sub: 'Total patients arriving each year.' },
-    Hourly:  { series: [{ data: hourlyMeans || HOUR_WD_FALLBACK, color: C.navy }],
-               x: hourlyMeans ? Array.from({ length: 24 }, (_, h) => (h % 4 === 0 || h === 23 ? `${h}h` : '')) : HOUR_X,
-               fill: true,
-               sub: 'How a typical day looks, hour by hour.' },
-    'By specialty': bySpecSeries && bySpecSeries.length
-      ? { series: bySpecSeries, x: bySpecLabels, fill: false, legend: bySpecLegend,
-          sub: 'How each department’s demand has shifted over time.' }
-      : { series: [
-            { data: DAILY_FALLBACK.map((v) => Math.round(v * 0.73)), color: C.navy },
-            { data: DAILY_FALLBACK.map((v) => Math.round(v * 0.17)), color: C.teal },
-            { data: DAILY_FALLBACK.map((v) => Math.max(1, Math.round(v * 0.05))), color: C.red },
-          ], x: DAILY_X_FALLBACK, fill: false,
-          legend: [{ label:'Medicine', color:C.navy }, { label:'Orthopaedics', color:C.teal }, { label:'Trauma', color:C.red }],
-          sub: 'Waiting for your data to load.' },
+    Daily:   dailyData ? { series: line(dailyData), x: dailyLabels, fill: true,
+               sub: stlTrend ? 'How daily demand has shifted across the full record.'
+                             : 'Daily patient arrivals across the full record.' } : null,
+    Weekly:  weekly  ? { series: line(weekly.data),  x: weekly.labels,  fill: true,
+               sub: 'Total patients arriving each week.' } : null,
+    Monthly: monthly ? { series: line(monthly.data), x: monthly.labels, fill: true,
+               sub: 'Total patients arriving each month.' } : null,
+    Yearly:  yearly  ? { series: line(yearly.data),  x: yearly.labels,  fill: true,
+               sub: 'Total patients arriving each year.' } : null,
+    Hourly:  hourlyMeans ? { series: line(hourlyMeans, C.navy), x: hourXLabels, fill: true,
+               sub: 'How a typical day looks, hour by hour.' } : null,
   };
-
-  // --- yearly bars ---
-  const yearlyBars   = yearly?.data   || YEARLY_FALLBACK;
-  const yearlyLabels = yearly?.labels || YEARLY_X_FALLBACK;
+  if (bySpecSeries) {
+    GRAN['By specialty'] = { series: bySpecSeries, x: bySpecLabels, fill: false, legend: bySpecLegend,
+      sub: 'How each department’s demand has shifted over time.' };
+  }
+  const granOpts = Object.keys(GRAN);
+  const granKey  = GRAN[gran] !== undefined ? gran : 'Daily';
+  const granView = GRAN[granKey];
+  const stlLoading = stl === undefined;
 
   // --- mix donut ---
   const SPEC_COLORS = [C.navy, C.teal, C.amber, C.purple, C.red, 'var(--sidebar-bg)', 'var(--success)'];
   const mixSlices = mix?.totals
-    ? Object.entries(mix.totals).map(([label, value], i) => ({ label, value, color: SPEC_COLORS[i % SPEC_COLORS.length] }))
-    : MIX_FALLBACK;
-  const mixTotal = mixSlices.reduce((s, x) => s + x.value, 0) || 1;
-  const mixTop   = [...mixSlices].sort((a, b) => b.value - a.value)[0];
-  const mixHead  = `${Math.round(mixTop.value / mixTotal * 100)}%`;
-  const mixSub   = mixTop.label;
+    ? Object.entries(mix.totals)
+        .filter(([, value]) => Number.isFinite(value) && value > 0)
+        .map(([label, value], i) => ({ label, value, color: SPEC_COLORS[i % SPEC_COLORS.length] }))
+    : [];
+  const mixTotal = mixSlices.reduce((s, x) => s + x.value, 0);
+  const mixTop   = mixSlices.length ? [...mixSlices].sort((a, b) => b.value - a.value)[0] : null;
+  const mixHead  = mixTop && mixTotal > 0 ? `${Math.round(mixTop.value / mixTotal * 100)}%` : null;
+  const mixSub   = mixTop ? mixTop.label : null;
 
   // --- shifts donut ---
-  const shifts     = hourly?.rows ? shiftSplit(hourly.rows) : null;
-  const shiftsArr  = shifts || SHIFTS_FALLBACK;
-  const shiftsHead = `${shiftsArr[0].value}/${shiftsArr[1].value}/${shiftsArr[2].value}`;
+  const shiftsArr  = shiftSplit(hourly?.rows);
+  const shiftsHead = shiftsArr ? `${shiftsArr[0].value}/${shiftsArr[1].value}/${shiftsArr[2].value}` : null;
 
   // --- DOW bars ---
-  const dowMeans  = Array.isArray(calEffects?.day_of_week)
+  const dowMeans  = Array.isArray(calEffects?.day_of_week) && calEffects.day_of_week.length
     ? calEffects.day_of_week.map((d) => d.mean || 0)
-    : DOW_FALLBACK;
+    : null;
   const dowLabels = calEffects?.day_of_week_labels || ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
 
   // --- hourly weekday/weekend lines ---
   const dowSplit = hourly?.dow_curves ? dowCurvesWeekdayWeekend(hourly.dow_curves) : null;
   const hourLines = dowSplit && dowSplit.wd && dowSplit.we
     ? [{ data: dowSplit.wd, color: C.navy }, { data: dowSplit.we, color: C.red }]
-    : [{ data: HOUR_WD_FALLBACK, color: C.navy }, { data: HOUR_WE_FALLBACK, color: C.red }];
+    : null;
 
   // --- monthly seasonality ---
-  const monthMeans  = Array.isArray(calEffects?.month)
+  const monthMeans  = Array.isArray(calEffects?.month) && calEffects.month.length
     ? calEffects.month.map((m) => m.mean || 0)
-    : MONTH_FALLBACK;
+    : null;
   const monthLabels = calEffects?.month_labels || MONTH_L;
 
   // --- calendar ranked bars ---
-  const calRanked = impactM?.rows ? calRankedFromImpactMatrix(impactM.rows) : null;
-  const calBars   = calRanked || CAL_FALLBACK;
+  const calBars = impactM?.rows ? calRankedFromImpactMatrix(impactM.rows) : null;
 
-  // --- temperature impact (overall daily) ---
-  // The backend gives an overall temp-quartile effect, not per-specialty.
-  // We render one series for the overall effect when available; otherwise fallback to design's 3-series mock.
-  const tempImpactOverall = impactM?.rows ? tempImpactFromImpactMatrix(impactM.rows) : null;
-  const tempSeries = tempImpactOverall
-    ? [{ data: tempImpactOverall, color: C.amber }]
-    : TEMP_SPEC_FALLBACK.map((s) => ({ data: s.data, color: s.color }));
-  const tempLabels = tempImpactOverall ? ['Q1','Q2','Q3','Q4'].slice(0, tempImpactOverall.length) : TEMP_X5_FALLBACK;
-  const tempLegend = tempImpactOverall
-    ? [{ label: 'Temperature quartile effect (overall)', color: C.amber }]
-    : TEMP_SPEC_FALLBACK.map((s) => ({ label: s.name, color: s.color }));
+  // --- temperature impact (overall daily, by temperature quarter) ---
+  const tempImpact = tempImpactFromImpactMatrix(impactM);
 
   // --- heatmap (7 x 24) ---
   const heatmapMatrix = hourly?.dow_curves
     ? ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((d) =>
         Array.isArray(hourly.dow_curves[d]) ? hourly.dow_curves[d] : new Array(24).fill(0)
       )
-    : HEAT_FALLBACK;
+    : null;
 
   // --- critical events (Day/Week/Month toggle) ---
-  const critRaw = Array.isArray(classBalance?.categories)
-    ? classBalance.categories.slice(0, 5)
+  // class_balance.mean is a DAILY mean; rank by volume before taking the top 5.
+  const critRaw = Array.isArray(classBalance?.categories) && classBalance.categories.length
+    ? [...classBalance.categories]
+        .filter((c) => Number.isFinite(c.mean))
+        .sort((a, b) => b.mean - a.mean)
+        .slice(0, 5)
     : null;
-  const critData   = critRaw ? critRaw.map((c) => c.mean || 0) : CRITICAL_FALLBACK;
-  const critLabels = critRaw ? critRaw.map((c) => c.category) : CRITICAL_L_FALLBACK;
+  const critData   = critRaw && critRaw.length ? critRaw.map((c) => c.mean) : null;
+  const critLabels = critData ? critRaw.map((c) => c.category) : null;
 
   // --- spec volume (Day/Week/Month/Year toggle) ---
-  const dayCount = mix?.dates?.length || stlDates?.length || 1;
-  const specVolumeRows = mix?.totals
+  // Per-day average = department total / number of days in the series
+  // (`mix.n_days`). Without n_days there is no honest per-day figure, so the
+  // card shows its empty state rather than dividing by thinned chart points.
+  const nDays = Number.isFinite(mix?.n_days) && mix.n_days > 0 ? mix.n_days : null;
+  const specVolumeRows = mix?.totals && nDays
     ? Object.entries(mix.totals)
+        .filter(([, total]) => Number.isFinite(total))
         .map(([label, total], i) => ({
           name: label,
-          v: total / Math.max(dayCount, 1),
+          v: total / nDays,
           color: SPEC_COLORS[i % SPEC_COLORS.length],
         }))
         .sort((a, b) => b.v - a.v)
         .slice(0, 5)
-    : [
-        { name:'Medicine',     v:42.3, color:C.navy   },
-        { name:'Orthopaedics', v: 9.9, color:C.teal   },
-        { name:'Surgery',      v: 1.7, color:C.amber  },
-        { name:'Paediatrics',  v: 1.7, color:C.purple },
-        { name:'Gynaecology',  v: 1.5, color:C.red    },
-      ];
+    : null;
 
-  // --- KPI strip (assign now that all upstream derivations are ready) ---
-  kpiCards = buildManagerKpis({ stlDates, stlObs, hourly, calEffects, mix });
+  // --- KPI strip: manager-language tiles derived from the responses above ---
+  const kpiCards = buildManagerKpis({ stlDates, stlObs, hourly, calEffects, mix });
 
   return (
     <div className="exp-page">
@@ -1274,79 +1312,99 @@ function Dashboard({ onRerun }) {
         </div>
       </div>
 
-      {/* KPI hero row — wired to api.explore.metrics('forecast') */}
+      {/* KPI hero row — derived from the stl / hourly / calendar / mix responses */}
       <div className="exp-kpis">
         {kpiCards.map((k, i) => <KPI key={i} {...k} />)}
       </div>
 
       {/* hero gridded area-line */}
-      <Card title="Patient arrivals" sub={GRAN[gran].sub}>
-        <Toggle opts={['Daily','Weekly','Monthly','Yearly','Hourly','By specialty']} val={gran} onChange={setGran} />
-        <AreaLine series={GRAN[gran].series} xLabels={GRAN[gran].x} height={250} fill={GRAN[gran].fill} />
-        {GRAN[gran].legend && <Legend items={GRAN[gran].legend} />}
+      <Card title="Patient arrivals" sub={granView ? granView.sub : 'Daily patient arrivals across the full record.'}>
+        <Toggle opts={granOpts} val={granKey} onChange={setGran} />
+        {granView ? (
+          <>
+            <AreaLine series={granView.series} xLabels={granView.x} height={250} fill={granView.fill} />
+            {granView.legend && <Legend items={granView.legend} />}
+          </>
+        ) : <EmptyChart loading={granKey === 'Hourly' ? hourly === undefined : stlLoading} height={230} />}
       </Card>
 
       {/* row 1 — 3 composition cards */}
       <div className="exp-grid" style={{ gridTemplateColumns: '1fr 1fr 1fr', marginTop: 14 }}>
         <Card title="Year-on-year growth"
               sub="Total patients arriving each year.">
-          <Bars data={yearlyBars} labels={yearlyLabels} color={C.teal} height={210}
-                fmt={(v) => v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v).toString()} />
+          {yearly ? (
+            <Bars data={yearly.data} labels={yearly.labels} color={C.teal} height={210}
+                  fmt={(v) => v >= 1000 ? (v / 1000).toFixed(1) + 'k' : Math.round(v).toString()} />
+          ) : <EmptyChart loading={stlLoading} height={210} />}
         </Card>
-        <Card title={`${mixSub} handles ${mixHead} of all arrivals`}
+        <Card title={mixTop ? `${mixSub} handles ${mixHead} of all arrivals` : 'Arrivals by department'}
               sub="Share of patients by department.">
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-            <Donut slices={mixSlices} head={mixHead} sub={mixSub} />
-            <Legend items={mixSlices.map((s) => ({
-              label: s.label, color: s.color,
-              value: `${Math.round(s.value / mixTotal * 100) || '<1'}%`,
-            }))} />
-          </div>
+          {mixTop ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+              <Donut slices={mixSlices} head={mixHead} sub={mixSub} />
+              <Legend items={mixSlices.map((s) => ({
+                label: s.label, color: s.color,
+                value: `${Math.round(s.value / mixTotal * 100) || '<1'}%`,
+              }))} />
+            </div>
+          ) : <EmptyChart loading={mix === undefined} height={210} />}
         </Card>
         <Card title="Demand by shift"
-              sub="How patients arrive across morning, evening, and overnight.">
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-            <Donut slices={shiftsArr} head={shiftsHead} sub="Day / Eve / Night" />
-            <Legend items={shiftsArr.map((s) => ({ label: s.label, color: s.color, value: `${s.value}%` }))} />
-          </div>
+              sub="Arrivals in the day (07:00–15:00), evening (15:00–23:00) and night (23:00–07:00) shifts.">
+          {shiftsArr ? (
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+              <Donut slices={shiftsArr} head={shiftsHead} sub="Day / Eve / Night" />
+              <Legend items={shiftsArr.map((s) => ({ label: s.label, color: s.color, value: `${s.value}%` }))} />
+            </div>
+          ) : <EmptyChart loading={hourly === undefined} height={210} />}
         </Card>
       </div>
 
       {/* row 2 — weekday / hourly */}
       <div className="exp-grid" style={{ gridTemplateColumns: '1fr 1.3fr', marginTop: 14 }}>
         <Card title="Demand by day of week" sub="Average patients arriving each weekday.">
-          <Bars data={dowMeans} labels={dowLabels} height={210} />
+          {dowMeans
+            ? <Bars data={dowMeans} labels={dowLabels} height={210} />
+            : <EmptyChart loading={calEffects === undefined} height={210} />}
         </Card>
         <Card title="A typical day, hour by hour"
               sub="How weekday and weekend hours compare.">
-          <AreaLine series={hourLines}
-                    xLabels={Array.from({ length: 24 }, (_, h) => (h % 4 === 0 || h === 23 ? `${h}h` : ''))}
-                    height={210} fill={false} />
-          <Legend items={[
-            { label: 'Weekday', color: C.navy },
-            { label: 'Weekend', color: C.red  },
-          ]} />
+          {hourLines ? (
+            <>
+              <AreaLine series={hourLines} xLabels={hourXLabels} height={210} fill={false} />
+              <Legend items={[
+                { label: 'Weekday', color: C.navy },
+                { label: 'Weekend', color: C.red  },
+              ]} />
+            </>
+          ) : <EmptyChart loading={hourly === undefined} height={210} />}
         </Card>
       </div>
 
       {/* row 3 — seasonality + overall calendar */}
       <div className="exp-grid" style={{ gridTemplateColumns: '1fr 1fr', marginTop: 14 }}>
         <Card title="Demand month by month" sub="Average patients arriving each month of the year.">
-          <Bars data={monthMeans} labels={monthLabels} color={C.navy} height={210} />
+          {monthMeans
+            ? <Bars data={monthMeans} labels={monthLabels} color={C.navy} height={210} />
+            : <EmptyChart loading={calEffects === undefined} height={210} />}
         </Card>
         <Card title="How holidays and weekends change demand"
               sub="Days flagged with each event vs a normal day.">
-          <Ranked rows={calBars} height={210} />
+          {calBars
+            ? <Ranked rows={calBars} height={210} />
+            : <EmptyChart loading={impactM === undefined} height={210} />}
         </Card>
       </div>
 
       {/* row 4 — temperature impact (only when the run computed it) */}
-      {tempImpactOverall && (
+      {tempImpact && (
         <div className="exp-grid" style={{ gridTemplateColumns: '1fr', marginTop: 14 }}>
           <Card title="How weather affects demand"
-                sub="Change in patient arrivals from cool to hot days.">
-            <AreaLine series={tempSeries} xLabels={tempLabels} height={260} fill={false} />
-            <Legend items={tempLegend} />
+                sub={tempImpact.headline || 'Patient arrivals on cooler and hotter days, vs an average day.'}>
+            <PctBars data={tempImpact.data} labels={tempImpact.labels} height={240} />
+            <div style={{ marginTop: 6, fontSize: 11, color: 'var(--text-4)' }}>
+              Days split into four equal groups by mean temperature; each bar is that group’s arrivals vs the overall daily average.
+            </div>
           </Card>
         </div>
       )}
@@ -1356,13 +1414,15 @@ function Dashboard({ onRerun }) {
         <Card title="When the hospital is busiest"
               sub="Darker squares mean more patients arrive at that hour.">
           <div style={{ marginTop: 6 }}>
-            <Heatmap matrix={heatmapMatrix}
-                     rowLabels={['Mon','Tue','Wed','Thu','Fri','Sat','Sun']}
-                     colLabels={['0h','6h','12h','18h','23h']} />
+            {heatmapMatrix ? (
+              <Heatmap matrix={heatmapMatrix}
+                       rowLabels={['Mon','Tue','Wed','Thu','Fri','Sat','Sun']}
+                       colLabels={['0h','6h','12h','18h','23h']} />
+            ) : <EmptyChart loading={hourly === undefined} height={190} />}
           </div>
         </Card>
-        <CriticalCard data={critData} labels={critLabels} />
-        <SpecVolumeCard rows={specVolumeRows} />
+        <CriticalCard data={critData} labels={critLabels} loading={classBalance === undefined} />
+        <SpecVolumeCard rows={specVolumeRows} loading={mix === undefined} />
       </div>
 
       <TriageSection />

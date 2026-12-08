@@ -21,7 +21,8 @@ class WeatherLiftMetric(MetricAnalyzer):
     def run(self, group_id, df: pd.DataFrame, prof: GroupProfile, ctx) -> Metric | None:
         y = pd.to_numeric(df[prof.target], errors="coerce").to_numpy()
         x = pd.to_numeric(df[prof.weather_temp], errors="coerce").to_numpy()
-        valid = np.isfinite(x) & np.isfinite(y)
+        # Zero-arrival days are recording gaps, not quiet days: leave them out.
+        valid = np.isfinite(x) & np.isfinite(y) & (y > 0)
         if valid.sum() < 40:
             return None
         x, y = x[valid], y[valid]

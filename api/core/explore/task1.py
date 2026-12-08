@@ -114,9 +114,9 @@ def stl_decomposition(df: pd.DataFrame, target_col: str = "total_daily_arrivals"
     if s.size < period * 4:
         return {"target": target_col, "available": False, "reason": "not enough rows for STL"}
 
-    # Subsample if extremely long to keep payload reasonable.
-    if s.size > 1500:
-        s = s.iloc[-1500:]
+    # No truncation: the Explore page derives its header, KPIs and year bars
+    # from `observed`, so every day must be present (a former 1,500-day cap
+    # silently dropped the first ~2.5 years). Daily x 5 arrays stays small.
 
     try:
         result = STL(s, period=period, robust=True).fit()
@@ -128,6 +128,7 @@ def stl_decomposition(df: pd.DataFrame, target_col: str = "total_daily_arrivals"
         "target":  target_col,
         "period":  period,
         "available": True,
+        "n_days":  int(s.size),
         "dates":   dates,
         "observed": s.to_numpy().round(2).tolist(),
         "trend":    result.trend.to_numpy().round(2).tolist(),

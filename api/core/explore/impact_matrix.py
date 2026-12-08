@@ -4,6 +4,13 @@ Consolidated impact matrix (works on G1).
 For each external feature (calendar binaries + weather quartiles) we report
 the percentage deviation of mean(target) when the condition is true vs the
 overall mean, plus a Welch t-test p-value for significance.
+
+Zero-arrival days are recording gaps, not quiet days, so they are dropped
+before any effect is computed (as in the dissertation). Calendar flags that
+are missing from the data are skipped. Each grid row carries a plain-English
+`label`; temperature rows also carry `temp_ranges` (one "a–b°C" string per
+quartile level, in the same order as the Q levels on the row), and the
+`temp_mean_C` ranges are repeated at the top level as `temp_ranges`.
 """
 from __future__ import annotations
 from typing import Any
@@ -22,7 +29,32 @@ BINARY_CALENDAR_FEATURES = (
     "is_festive_season",
     "is_month_end_period",
     "is_december",
+    "is_year_end",
+    "is_year_start",
+    "is_winter_holiday",
+    "is_day_before_holiday",
 )
+
+FEATURE_LABELS = {
+    "is_weekend":            "Weekend",
+    "is_public_holiday":     "Public holiday",
+    "is_near_holiday":       "Near holiday",
+    "is_long_weekend":       "Long weekend",
+    "is_school_holiday":     "School holiday",
+    "is_festive_season":     "Festive season",
+    "is_month_end_period":   "Month-end",
+    "is_december":           "December",
+    "is_year_end":           "31 December",
+    "is_year_start":         "1 January",
+    "is_winter_holiday":     "Winter school holiday",
+    "is_day_before_holiday": "Day before a holiday",
+    "temp_mean_C":           "Average temperature",
+    "temp_max_C":            "Maximum temperature",
+    "temp_min_C":            "Minimum temperature",
+    "precipitation_mm":      "Rainfall",
+    "humidity_mean_pct":     "Humidity",
+    "wind_max_kmh":          "Wind",
+}
 
 CONTINUOUS_WEATHER_FEATURES = (
     "temp_mean_C",
@@ -97,6 +129,7 @@ def _quartile_impact(df: pd.DataFrame, feature: str, target: np.ndarray) -> list
             "feature": feature,
             "kind":    "quartile",
             "level":   f"Q{q+1}",
+            "range":   (float(edges[q]), float(edges[q + 1])),
             "n_on":    int(sel.sum()),
             "n_off":   int((~sel).sum()),
             "mean_on": round(m, 2),
@@ -111,7 +144,10 @@ def impact_matrix(df: pd.DataFrame, target_col: str = "total_daily_arrivals") ->
     if target_col not in df.columns:
         return {"available": False}
 
-    target = pd.to_numeric(df[target_col], errors="coerce").to_numpy()
+    target_all = pd.to_numeric(df[target_col], errors="coerce").to_numpy()
+    keep = np.isfinite(target_all) & (target_all > 0)
+    df = df.loc[keep].reset_index(drop=True)
+    target = target_all[keep]
     rows: list[dict[str, Any]] = []
 
     for feat in BINARY_CALENDAR_FEATURES:
@@ -127,16 +163,27 @@ def impact_matrix(df: pd.DataFrame, target_col: str = "total_daily_arrivals") ->
     grid_rows: dict[str, dict[str, Any]] = {}
     for r in rows:
         key = r["feature"]
-        grid_rows.setdefault(key, {"feature": r["feature"], "kind": r["kind"]})
-        grid_rows[key][r["level"]] = {
+        g = grid_rows.setdefault(key, {
+            "feature": r["feature"],
+            "label":   FEATURE_LABELS.get(r["feature"], r["feature"]),
+            "kind":    r["kind"],
+        })
+        g[r["level"]] = {
             "pct": r["pct_deviation"],
             "p":   r["p_value"],
             "n_on": r["n_on"],
         }
+        if r["kind"] == "quartile" and r["feature"].endswith("_C"):
+            lo, hi = r["range"]
+            g.setdefault("temp_ranges", []).append(f"{lo:.1f}–{hi:.1f}°C")
 
+    temp_row = grid_rows.get("temp_mean_C") or {}
     return {
         "available":     True,
         "target":        target_col,
+        "n_days":        int(target.size),
+        "n_zero_days_excluded": int(np.isfinite(target_all).sum() - target.size),
+        "temp_ranges":   list(temp_row.get("temp_ranges", [])),
         "rows":          list(grid_rows.values()),
         "binary_levels": ["true"],
         "quartile_levels": ["Q1", "Q2", "Q3", "Q4"],
