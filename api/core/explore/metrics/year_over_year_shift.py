@@ -25,7 +25,7 @@ class YearOverYearShiftMetric(MetricAnalyzer):
             return None
         s, d = s[valid], d[valid]
         years = d.dt.year
-        unique_years = sorted(years.unique())
+        unique_years = sorted(int(y) for y in years.unique())   # plain ints: the response is JSON
         if len(unique_years) < 2:
             return None
         latest = int(unique_years[-1])

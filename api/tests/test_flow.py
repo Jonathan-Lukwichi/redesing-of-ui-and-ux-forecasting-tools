@@ -166,3 +166,15 @@ def test_assemble_carries_triage_into_daily_flow():
     out = assemble([tables])["daily_flow"]
     present = [c for c in TRIAGE_COLUMNS if c in out.columns]
     assert present == [c for c in TRIAGE_COLUMNS if c in tables.daily.columns]
+
+
+def test_year_over_year_metric_is_json_safe():
+    """MF10 listed its baseline years as numpy integers, which broke
+    /api/explore/metrics?section=forecast with a serialisation error."""
+    import json
+    from core.explore.metrics.year_over_year_shift import YearOverYearShiftMetric
+    from types import SimpleNamespace
+    idx = pd.date_range("2023-01-01", "2025-12-31", freq="D")
+    df = pd.DataFrame({"date": idx, "y": np.arange(len(idx), dtype="int32") % 50 + 50})
+    m = YearOverYearShiftMetric().run("g1", df, SimpleNamespace(target="y", date="date"), None)
+    json.dumps(m.to_dict())
