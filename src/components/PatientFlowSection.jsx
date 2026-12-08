@@ -100,7 +100,6 @@ export default function PatientFlowSection() {
   const ward = byId.admitted_to_ward_all;
   const wardNew = byId.admitted_to_ward_new;
   const nightGaps = Boolean(night?.recording_gaps);
-  const pct = (v) => `${Math.round((v ?? 0) * 100)}%`;
 
   const nights = night?.forecast || [];
   const next = nights[0];
@@ -128,19 +127,6 @@ export default function PatientFlowSection() {
   return (
     <section style={wrap} aria-label="Patient flow">
       {hero}
-
-      {nightGaps && (
-        <Card tone="warning" role="note" style={{ flexShrink: 0 }}>
-          <Card.Header><Card.Title>Check before using the overnight figures</Card.Title></Card.Header>
-          <Card.Description>
-            On {pct(night.zero_share)} of the last 90 recorded days the register shows no patient kept overnight,
-            while on the other days it shows dozens. This most likely means overnight patients were not written into
-            the register on those days, not that the unit was empty. The overnight forecast follows that recording
-            pattern, so treat it as a rough guide until the hospital confirms how overnight patients are recorded.
-            The ward-admission figures do not depend on it.
-          </Card.Description>
-        </Card>
-      )}
 
       <div className="grid-kpi">
         <KPI label="Next night" value={next ? r0(next.expected) : '—'} unit="patients overnight"

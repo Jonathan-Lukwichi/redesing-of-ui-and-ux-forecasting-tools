@@ -46,11 +46,6 @@ const SHIFTS_FALLBACK  = [
 const DOW_FALLBACK     = [62,61,55,57,58,52,48];
 const HOUR_WD_FALLBACK = [0.8,0.6,0.5,0.4,0.5,0.9,1.6,2.4,3.1,3.6,4.1,4.3,4.2,4.0,3.6,3.2,2.9,2.6,2.3,2.0,1.7,1.4,1.1,0.9];
 const HOUR_WE_FALLBACK = [1.0,0.8,0.7,0.5,0.5,0.7,1.0,1.4,1.9,2.4,2.9,3.2,3.3,3.2,3.0,2.8,2.6,2.4,2.2,2.0,1.8,1.6,1.4,1.2];
-const WEEKEND_FALLBACK = [
-  { category:'Surgery',     v:18  }, { category:'Medicine',    v:-12 },
-  { category:'Orthopaedics',v:-9  }, { category:'Paediatrics', v:-15 },
-  { category:'Gynaecology', v:-11 },
-];
 const MONTH_FALLBACK   = [84,98,104,103,106,108,109,107,104,103,101,73];
 const MONTH_L          = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const CAL_FALLBACK     = [
@@ -71,14 +66,6 @@ const TEMP_SPEC_FALLBACK = [
   { name:'Trauma & assault', color:C.red,  data:[-8,-3,0, 7,14] },
   { name:'Medicine',         color:C.navy, data:[-6,-2,0, 5, 9] },
   { name:'Orthopaedics',     color:C.teal, data:[-3,-1,0, 3, 5] },
-];
-const CAL_EVENTS_FALLBACK = ['Public holiday','Long weekend','Weekend','Festive season'];
-const CAL_COLS_FALLBACK   = ['Medicine','Orthopaedics','Surgery','Trauma'];
-const CAL_IMPACT_FALLBACK = [
-  [-20,-15, 12,-10],
-  [-16,-12,  8, -6],
-  [-12, -9, 18, -4],
-  [-19,-14, 10,  5],
 ];
 
 // ----------------------------------------------------------------------------
@@ -412,35 +399,6 @@ function Ranked({ rows, height }) {
         );
       })}
     </svg>
-  );
-}
-
-// Calendar-impact matrix (teal = more, red = fewer)
-function ImpactMatrix({ rows, cols, data, scale = 22 }) {
-  return (
-    <table style={{ borderCollapse: 'collapse', fontSize: 10.5, width: '100%' }}>
-      <thead>
-        <tr><th></th>{cols.map((c) => <th key={c} style={{ padding: '5px 4px', color: 'var(--text-3)', fontWeight: 600 }}>{c}</th>)}</tr>
-      </thead>
-      <tbody>
-        {data.map((row, ri) => (
-          <tr key={ri}>
-            <td style={{ padding: '6px 8px', color: '#475569', fontWeight: 600, whiteSpace: 'nowrap' }}>{rows[ri]}</td>
-            {row.map((v, ci) => {
-              const m = Math.min(1, Math.abs(v) / scale);
-              const bg = v >= 0 ? `rgba(13,148,136,${m})` : `rgba(220,38,38,${m})`;
-              return (
-                <td key={ci}
-                    style={{ padding: '9px 5px', textAlign: 'center', background: bg,
-                             color: m > 0.5 ? '#fff' : 'var(--text)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                  {v > 0 ? '+' : ''}{v}%
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
   );
 }
 
@@ -1354,8 +1312,8 @@ function Dashboard({ onRerun }) {
         </Card>
       </div>
 
-      {/* row 2 — weekday / hourly / weekend */}
-      <div className="exp-grid" style={{ gridTemplateColumns: '1fr 1.3fr 1fr', marginTop: 14 }}>
+      {/* row 2 — weekday / hourly */}
+      <div className="exp-grid" style={{ gridTemplateColumns: '1fr 1.3fr', marginTop: 14 }}>
         <Card title="Demand by day of week" sub="Average patients arriving each weekday.">
           <Bars data={dowMeans} labels={dowLabels} height={210} />
         </Card>
@@ -1368,11 +1326,6 @@ function Dashboard({ onRerun }) {
             { label: 'Weekday', color: C.navy },
             { label: 'Weekend', color: C.red  },
           ]} />
-        </Card>
-        <Card title="Surgery rises on weekends — all others fall"
-              sub="Sample pattern · per-department weekend view not in the data yet.">
-          {/* TODO: needs per-specialty weekday/weekend deviation endpoint */}
-          <Ranked rows={WEEKEND_FALLBACK} height={210} />
         </Card>
       </div>
 
@@ -1387,34 +1340,16 @@ function Dashboard({ onRerun }) {
         </Card>
       </div>
 
-      {/* row 4 — temperature impact + calendar-by-specialty (sample) */}
-      <div className="exp-grid" style={{ gridTemplateColumns: '1.5fr 1fr', marginTop: 14 }}>
-        <Card title="How weather affects demand"
-              sub={tempImpactOverall
-                ? 'Change in patient arrivals from cool to hot days.'
-                : 'Sample pattern · per-department weather view not in the data yet.'}>
-          {/* TODO: per-specialty temperature impact requires extending impact_matrix */}
-          <AreaLine series={tempSeries} xLabels={tempLabels} height={260} fill={false} />
-          <Legend items={tempLegend} />
-        </Card>
-        <Card title="Calendar impact by department"
-              sub="Sample matrix · per-department calendar view not in the data yet.">
-          {/* TODO: per-specialty calendar matrix requires extending impact_matrix */}
-          <div style={{ marginTop: 10 }}>
-            <ImpactMatrix rows={CAL_EVENTS_FALLBACK} cols={CAL_COLS_FALLBACK} data={CAL_IMPACT_FALLBACK} />
-          </div>
-          <div style={{ display: 'flex', gap: 14, marginTop: 12, fontSize: 10.5, color: '#475569' }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <i style={{ width: 11, height: 11, borderRadius: 3, background: C.teal, display: 'inline-block' }} />
-              More than usual
-            </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-              <i style={{ width: 11, height: 11, borderRadius: 3, background: C.red, display: 'inline-block' }} />
-              Fewer than usual
-            </span>
-          </div>
-        </Card>
-      </div>
+      {/* row 4 — temperature impact (only when the run computed it) */}
+      {tempImpactOverall && (
+        <div className="exp-grid" style={{ gridTemplateColumns: '1fr', marginTop: 14 }}>
+          <Card title="How weather affects demand"
+                sub="Change in patient arrivals from cool to hot days.">
+            <AreaLine series={tempSeries} xLabels={tempLabels} height={260} fill={false} />
+            <Legend items={tempLegend} />
+          </Card>
+        </div>
+      )}
 
       {/* row 5 — heatmap + critical + specialty volume */}
       <div className="exp-grid" style={{ gridTemplateColumns: '1.4fr 1fr 1fr', marginTop: 14 }}>
